@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_AUTHLX">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_FLUID">
     <script src="/static/js/theme.js"></script>
     <style>
 /* ==================== CRITICAL INLINE DASHBOARD SIDEBAR STYLES ==================== */
@@ -274,23 +274,23 @@
         .quick-action-btn {
             background: rgba(15, 23, 42, 0.45);
             border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 8px;
+            border-radius: 6px;
             padding: 8px 16px;
             font-size: 12.5px;
-            font-weight: 600;
+            font-weight: 500;
             color: #e2e8f0;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             gap: 8px;
             box-shadow: none;
-            transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.15s ease;
+            transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
         }
         .quick-action-btn:hover {
             color: #f8fafc;
             background: rgba(30, 41, 59, 0.72);
             border-color: color-mix(in srgb, var(--brand-primary) 45%, rgba(148, 163, 184, 0.35));
-            transform: translateY(-1px);
+            transform: scale(1.03);
         }
         .quick-action-btn:active {
             transform: scale(0.97);
@@ -326,7 +326,7 @@
     </style>
 </head>
 <body>
-<!-- Clean Static Background -->
+    <canvas id="bg-particles"></canvas>
     <div id="sidebar-mobile-overlay" class="mobile-overlay" onclick="toggleMobileSidebar()"></div>
     <div class="app-container">
         <!-- Modern Sidebar -->
@@ -2334,7 +2334,7 @@
 
     <div id="toast-container"></div>
 
-    <script src="/static/js/particles.js?v=20261202_CLEAN_BG"></script>
+    <script src="/static/js/particles.js?v=20261202_FLUID"></script>
     <script src="/static/js/reactbits.js?v=3.0.0"></script>
     <!-- Dashboard Controller -->
     <script src="/static/js/dashboard.js?v=20261202_SPEED3"></script>

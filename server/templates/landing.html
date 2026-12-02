@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_AUTHLX">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_FLUID">
     <script src="/static/js/theme.js"></script>
     <!-- Official Google Identity Services SDK -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -474,7 +474,7 @@
                     <span id="current-theme-label" style="color: #fff;">Theme</span>
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
-                <div class="theme-dropdown-menu" id="theme-dropdown-menu" style="display: none; position: absolute; right: 0; top: calc(100% + 8px); width: 200px; background: rgba(14, 8, 18, 0.96); backdrop-filter: blur(25px); border: 1px solid var(--border-highlight); border-radius: 12px; padding: 6px; box-shadow: 0 15px 40px rgba(0,0,0,0.85); z-index: 100000;">
+                <div class="theme-dropdown-menu" id="theme-dropdown-menu" style="display: none; position: absolute; right: 0; top: calc(100% + 8px); width: 200px; background: #0d1117; border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 6px; box-shadow: 0 18px 40px rgba(0,0,0,0.8); z-index: 100000;">
                     <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; padding: 6px 10px 4px 10px; letter-spacing: 0.5px;">Theme Preset</div>
                     <div class="theme-opt-item" onclick="setDashboardTheme('cyan')" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: #fff; font-size: 12px; font-weight: 700;">
                         <span style="width: 12px; height: 12px; border-radius: 50%; background: #00f2fe; box-shadow: 0 0 8px #00f2fe; display: inline-block;"></span>
@@ -502,71 +502,129 @@
                     </div>
                 </div>
             </div>
-            <a href="/login" class="btn btn-secondary btn-sm">Sign In</a>
-            <a href="/register" class="btn btn-primary btn-sm">Create Account</a>
+            <a href="/login" class="btn btn-secondary btn-sm" style="border: none; color: #cbd5e1;">Login</a>
+            <a href="/register" class="btn btn-primary btn-sm">Sign up &rarr;</a>
         </div>
     </nav>
 
-    <!-- 1. Centered Grand Hero Section (Ultra-Clean Minimalist Style) -->
-    <section class="hero-centered-wrapper" style="padding-top: 130px; padding-bottom: 80px;">
-        <div class="glowing-pill" style="margin-bottom: 24px;">
-            <img src="/static/img/joyst_logo.png" alt="JOYST" style="width: 16px; height: 16px; border-radius: 50%; vertical-align: middle; margin-right: 6px;"> The Future of Software Authentication
+    <!-- 1. AuthLX-Style 2-Column Split Hero + Interactive Code Card -->
+    <section class="authlx-hero-grid">
+        <div style="min-width: 0; width: 100%;">
+            <div style="display: inline-flex; align-items: center; gap: 8px; border-radius: 9999px; border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(3, 7, 18, 0.6); padding: 5px 13px; font-size: 12px; color: #94a3b8; margin-bottom: 20px;">
+                <span style="color: var(--brand-scarlet);">🔒</span>
+                <span>Hosted auth &amp; licensing for native apps</span>
+            </div>
+
+            <h1 style="font-size: clamp(2.4rem, 4.6vw, 3.85rem); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; color: #f8fafc; margin: 0 0 20px 0;">
+                Best Free Auth for<br>
+                <span class="authlx-shimmer-text">C++ &amp; Desktop Apps.</span>
+            </h1>
+
+            <p style="font-size: 17px; max-width: 530px; margin: 0 0 30px 0; color: #94a3b8; line-height: 1.65;">
+                Ship licensing in minutes, not weeks. Zero-leak AES-256 session encryption, motherboard HWID verification, and native Discord bot automation &mdash; free forever.
+            </p>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 28px;">
+                <a href="/register" class="btn btn-primary" style="height: 44px; padding: 0 28px; font-size: 15px;">
+                    Start building &mdash; it's free &rarr;
+                </a>
+                <a href="#demo-lab" class="btn btn-secondary" style="height: 44px; padding: 0 26px; font-size: 15px; font-family: 'JetBrains Mono', monospace;">
+                    <span style="color: var(--brand-scarlet);">&gt;_</span> See a 30-second demo
+                </a>
+            </div>
+
+            <div style="display: flex; gap: 20px; font-size: 13.5px; color: #94a3b8; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 6px;"><span style="color: var(--brand-scarlet); font-weight: 800;">✓</span> No credit card required</div>
+                <div style="display: flex; align-items: center; gap: 6px;"><span style="color: var(--brand-scarlet); font-weight: 800;">✓</span> Free tier forever</div>
+                <div style="display: flex; align-items: center; gap: 6px;"><span style="color: var(--brand-scarlet); font-weight: 800;">✓</span> C++ / C# / Python / Node</div>
+            </div>
         </div>
 
-        <h1 class="hero-heading-centered" style="font-size: 72px; font-weight: 900; line-height: 1.05; letter-spacing: -2px; margin-bottom: 24px;">
-            <span class="shiny-text" style="font-size: 80px; font-weight: 950; display: block; margin-bottom: 8px; text-shadow: var(--shadow-glow); letter-spacing: 2px;">
-                JOYST AUTH
-            </span>
-            <span style="font-size: 32px; font-weight: 700; color: var(--text-secondary); letter-spacing: -0.5px; display: block; margin-top: 4px;">Next-Gen HWID Protection & Licensing Infrastructure</span>
-        </h1>
+        <!-- Right Column: Floating Code Window Preview -->
+        <div style="position: relative; min-width: 0; width: 100%;">
+            <div class="authlx-floating-pill">
+                <span style="color: var(--brand-scarlet);">🛡️</span>
+                <span>AES-256 &amp; HWID</span>
+            </div>
 
-        <p class="hero-subtext-centered" style="font-size: 16.5px; max-width: 640px; margin-bottom: 36px; color: var(--text-secondary); line-height: 1.6;">
-            Zero-leak software licensing, dynamic AES-256 session encryption, and native Discord bot automation for modern developers.
-        </p>
+            <div class="authlx-code-window">
+                <div class="authlx-code-bar">
+                    <span style="width: 11px; height: 11px; border-radius: 50%; background: #ff5f56; display: inline-block;"></span>
+                    <span style="width: 11px; height: 11px; border-radius: 50%; background: #ffbd2e; display: inline-block;"></span>
+                    <span style="width: 11px; height: 11px; border-radius: 50%; background: #27c93f; display: inline-block;"></span>
+                    <span class="mono" style="margin-left: 10px; font-size: 12px; color: #94a3b8;">app/joyst_auth.py</span>
+                </div>
 
-        <div class="hero-actions-centered" style="margin-bottom: 40px;">
-            <a href="/register" class="btn btn-primary" style="padding: 14px 34px; font-size: 15px; font-weight: 800; border-radius: 10px;">
-                🚀 Create Free Account
-            </a>
-            <a href="/docs" class="btn btn-secondary" style="padding: 14px 28px; font-size: 15px; font-weight: 700; border-radius: 10px;">
-                View Documentation &rarr;
-            </a>
+                <pre class="mono" style="padding: 20px 22px; margin: 0; font-size: 13px; line-height: 1.7; color: #cbd5e1; overflow-x: auto;"><code><span style="color: #64748b; user-select: none; margin-right: 16px;">1</span><span style="color: #c084fc;">from</span> joyst_sdk <span style="color: #c084fc;">import</span> JoystAuth
+<span style="color: #64748b; user-select: none; margin-right: 16px;">2</span>
+<span style="color: #64748b; user-select: none; margin-right: 16px;">3</span><span style="color: #64748b;"># Initialize AES-256 &amp; Motherboard HWID Lock</span>
+<span style="color: #64748b; user-select: none; margin-right: 16px;">4</span>app = <span style="color: #38bdf8;">JoystAuth</span>(name=<span style="color: #34d399;">"MyLoader"</span>, secret=<span style="color: #34d399;">"sec_99x..."</span>, ver=<span style="color: #34d399;">"1.0"</span>)
+<span style="color: #64748b; user-select: none; margin-right: 16px;">5</span>
+<span style="color: #64748b; user-select: none; margin-right: 16px;">6</span><span style="color: #64748b;"># Verify user credentials + hardware lock</span>
+<span style="color: #64748b; user-select: none; margin-right: 16px;">7</span><span style="color: #c084fc;">if</span> app.<span style="color: #38bdf8;">login</span>(username, password):
+<span style="color: #64748b; user-select: none; margin-right: 16px;">8</span>    <span style="color: #38bdf8;">print</span>(<span style="color: #34d399;">"Session Unlocked &amp; HWID Bound!"</span>)</code></pre>
+
+                <div class="authlx-code-footer">
+                    <span style="display: inline-flex; align-items: center; gap: 8px;">
+                        <span style="width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.8); display: inline-block;"></span>
+                        Session live &middot; AES-256 encrypted
+                    </span>
+                    <span style="color: #34d399;">200 OK &middot; 12ms</span>
+                </div>
+            </div>
         </div>
+    </section>
 
-        <div style="display: flex; gap: 24px; font-size: 13px; color: var(--text-muted); flex-wrap: wrap; justify-content: center;">
-            <div style="display: flex; align-items: center; gap: 6px;"><span style="color: #34d399; font-weight: 900;">✓</span> Zero Setup Fees</div>
-            <div style="display: flex; align-items: center; gap: 6px;"><span style="color: #34d399; font-weight: 900;">✓</span> Free Default Plan</div>
-            <div style="display: flex; align-items: center; gap: 6px;"><span style="color: #34d399; font-weight: 900;">✓</span> Instant Integration</div>
+    <!-- 1.5 AuthLX Stats Strip -->
+    <section class="authlx-stats-strip">
+        <div class="authlx-stats-grid">
+            <div style="padding: 20px 8px; text-align: center;">
+                <div style="font-size: clamp(2rem, 3.8vw, 3rem); font-weight: 800; color: #f8fafc; letter-spacing: -0.03em;">10K+</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px;">Protected Licenses</div>
+            </div>
+            <div style="padding: 20px 8px; text-align: center;">
+                <div style="font-size: clamp(2rem, 3.8vw, 3rem); font-weight: 800; color: #f8fafc; letter-spacing: -0.03em;">99.9%</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px;">Edge Availability</div>
+            </div>
+            <div style="padding: 20px 8px; text-align: center;">
+                <div style="font-size: clamp(2rem, 3.8vw, 3rem); font-weight: 800; color: #f8fafc; letter-spacing: -0.03em;">AES-256</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px;">HMAC Session Crypto</div>
+            </div>
+            <div style="padding: 20px 8px; text-align: center;">
+                <div style="font-size: clamp(2rem, 3.8vw, 3rem); font-weight: 800; color: #f8fafc; letter-spacing: -0.03em;">100%</div>
+                <div style="font-size: 11.5px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px;">HWID Anti-Share</div>
+            </div>
         </div>
     </section>
 
     <!-- 2. Clean 3-Card Core Features Grid -->
-    <section class="section-wrapper" id="features" style="max-width: 1200px; margin: 0 auto; padding: 40px 32px 80px 32px; position: relative; z-index: 10;">
-        <div style="text-align: center; max-width: 600px; margin: 0 auto 48px auto;">
-            <h2 style="font-size: 32px; font-weight: 900; color: #fff; letter-spacing: -1px; margin-bottom: 10px;">Core Infrastructure</h2>
+    <section class="section-wrapper" id="features" style="max-width: 1280px; margin: 0 auto; padding: 64px 32px 72px 32px; position: relative; z-index: 10;">
+        <div style="text-align: center; max-width: 600px; margin: 0 auto 44px auto;">
+            <span style="font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--brand-scarlet); display: block; margin-bottom: 10px;">FEATURES</span>
+            <h2 style="font-size: 34px; font-weight: 800; color: #fff; letter-spacing: -0.03em; margin-bottom: 10px;">Core Infrastructure</h2>
             <p style="font-size: 15px; color: var(--text-secondary);">Everything you need to license, protect, and distribute your tools.</p>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px;">
-            <div class="glare-hover" style="padding: 32px; --gh-bg: var(--bg-glass-card); --gh-br: 18px; --gh-border: rgba(255, 255, 255, 0.12); --gh-rgba: rgba(255, 255, 255, 0.28); --gh-duration: 700ms;">
-                <div style="font-size: 30px; margin-bottom: 16px;">🔒</div>
-                <h3 style="font-size: 19px; font-weight: 800; color: #fff; margin-bottom: 8px;">Motherboard HWID Lock</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px;">
+            <div class="authlx-feature-card">
+                <div class="authlx-feature-icon">🔒</div>
+                <h3 style="font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 8px;">Motherboard HWID Lock</h3>
                 <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
                     Locks client licenses to unique motherboard BIOS UUID and CPU hardware signature to prevent account sharing.
                 </p>
             </div>
 
-            <div class="glare-hover" style="padding: 32px; --gh-bg: var(--bg-glass-card); --gh-br: 18px; --gh-border: rgba(255, 255, 255, 0.12); --gh-rgba: var(--border-glow); --gh-duration: 700ms;">
-                <div style="font-size: 30px; margin-bottom: 16px;">🛡️</div>
-                <h3 style="font-size: 19px; font-weight: 800; color: #fff; margin-bottom: 8px;">Dynamic AES-256 Session</h3>
+            <div class="authlx-feature-card">
+                <div class="authlx-feature-icon">🛡️</div>
+                <h3 style="font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 8px;">Dynamic AES-256 Session</h3>
                 <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
                     Every client handshake negotiates dynamic ephemeral encryption keys signed with HMAC-SHA256.
                 </p>
             </div>
 
-            <div class="glare-hover" style="padding: 32px; --gh-bg: var(--bg-glass-card); --gh-br: 18px; --gh-border: rgba(255, 255, 255, 0.12); --gh-rgba: rgba(255, 255, 255, 0.28); --gh-duration: 700ms;">
-                <div style="font-size: 30px; margin-bottom: 16px;">🤖</div>
-                <h3 style="font-size: 19px; font-weight: 800; color: #fff; margin-bottom: 8px;">Discord Bot Automation</h3>
+            <div class="authlx-feature-card">
+                <div class="authlx-feature-icon">🤖</div>
+                <h3 style="font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 8px;">Discord Bot Automation</h3>
                 <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
                     Generate license keys, reset hardware locks, and manage users directly from your Discord server with slash commands.
                 </p>
@@ -622,7 +680,7 @@
     </section>
 
     <!-- 3.5. Interactive Glassmorphic Cyber Labs Section -->
-    <section class="section-wrapper" style="max-width: 1400px; margin: 0 auto; padding: 20px 32px 70px 32px; position: relative; z-index: 10;">
+    <section class="section-wrapper" id="demo-lab" style="max-width: 1400px; margin: 0 auto; padding: 20px 32px 70px 32px; position: relative; z-index: 10;">
         <div style="text-align: center; max-width: 760px; margin: 0 auto 36px auto;">
             <span style="font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--brand-scarlet); display: block; margin-bottom: 12px;">INTERACTIVE LIVE DEMO LAB</span>
             <h2 style="font-size: 36px; font-weight: 900; color: #fff; letter-spacing: -1px; margin-bottom: 12px;">Test Drive Joyst Security Engine</h2>
@@ -1142,7 +1200,7 @@
     </footer>
 
     <!-- Particles & Interactive JS -->
-    <script src="/static/js/particles.js?v=20261202_CLEAN_BG"></script>
+    <script src="/static/js/particles.js?v=20261202_FLUID"></script>
     <script src="/static/js/reactbits.js?v=3.0.0"></script>
     <script src="/static/js/landing.js?v=3.0.0"></script>
 
