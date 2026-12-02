@@ -12,20 +12,27 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from typing import Optional, List, Dict, Any, Union
 
+def _clean_token(raw: str) -> str:
+    t = (raw or "").strip().strip('"').strip("'")
+    if t.lower().startswith("bot "):
+        t = t[4:].strip()
+    return t
+
 def load_bot_token():
-    token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
-    if not token:
-        for p in [os.path.join(os.path.dirname(__file__), "config.json"), os.path.join(os.path.dirname(__file__), "discord_bot", "config.json")]:
-            if os.path.exists(p):
-                try:
-                    with open(p, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                        tok = data.get("token", "").strip()
-                        if tok and not tok.startswith("YOUR_"):
-                            return tok
-                except Exception:
-                    pass
-    return token
+    token = _clean_token(os.getenv("DISCORD_BOT_TOKEN", ""))
+    if token and not token.startswith("YOUR_"):
+        return token
+    for p in [os.path.join(os.path.dirname(__file__), "config.json"), os.path.join(os.path.dirname(__file__), "discord_bot", "config.json")]:
+        if os.path.exists(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    tok = _clean_token(data.get("token", ""))
+                    if tok and not tok.startswith("YOUR_"):
+                        return tok
+            except Exception:
+                pass
+    return ""
 
 TOKEN = load_bot_token()
 API_URL = "https://joystauth.cc"
@@ -171,6 +178,12 @@ def get_effective_developer_id(interaction: discord.Interaction) -> str:
             return str(cfg["owner_discord_id"])
     return str(interaction.user.id)
 
+STAFF_ROLE_KEYWORDS = [
+    "staff", "admin", "administrator", "mod", "moderator", "manager",
+    "support", "owner", "co-owner", "founder", "developer", "dev",
+    "operator", "seller", "reseller", "joyst staff", "joyst admin"
+]
+
 def check_staff_or_owner_permission(interaction: discord.Interaction) -> bool:
     if is_master_admin(interaction.user.id):
         return True
@@ -179,26 +192,42 @@ def check_staff_or_owner_permission(interaction: discord.Interaction) -> bool:
     if not g_id:
         return True
 
-    cfg = get_guild_config_sync(g_id)
-    if cfg:
-        if str(interaction.user.id) == str(cfg.get("owner_discord_id")):
-            return True
-        if interaction.guild and interaction.user.id == interaction.guild.owner_id:
-            return True
-        if hasattr(interaction.user, "guild_permissions") and interaction.user.guild_permissions.administrator:
-            return True
-        allowed_roles = [str(r) for r in cfg.get("staff_role_ids", [])]
-        if hasattr(interaction.user, "roles"):
-            user_roles = [str(r.id) for r in interaction.user.roles]
-            if any(r in allowed_roles for r in user_roles):
-                return True
-        return False
-
     if interaction.guild and interaction.user.id == interaction.guild.owner_id:
         return True
-    if hasattr(interaction.user, "guild_permissions") and interaction.user.guild_permissions.administrator:
+
+    if hasattr(interaction.user, "guild_permissions"):
+        perms = interaction.user.guild_permissions
+        if perms.administrator or perms.manage_guild or perms.manage_roles:
+            return True
+
+    cfg = get_guild_config_sync(g_id)
+    if cfg and str(interaction.user.id) == str(cfg.get("owner_discord_id")):
         return True
+
+    if hasattr(interaction.user, "roles"):
+        allowed_roles = [str(r) for r in (cfg.get("staff_role_ids", []) if cfg else [])]
+        for role in interaction.user.roles:
+            if str(role.id) in allowed_roles:
+                return True
+            r_name = (role.name or "").lower()
+            if any(k in r_name for k in STAFF_ROLE_KEYWORDS):
+                return True
+
     return False
+
+def build_bot_payload(interaction: discord.Interaction, effective_dev_id: Optional[str] = None, **extra) -> dict:
+    dev_id = str(effective_dev_id or get_effective_developer_id(interaction))
+    payload = {
+        "discord_id": dev_id,
+        "discord_username": str(interaction.user.name),
+        "is_staff": check_staff_or_owner_permission(interaction),
+        **extra
+    }
+    if interaction.guild_id:
+        payload["guild_id"] = str(interaction.guild_id)
+    if interaction.guild and interaction.guild.owner_id:
+        payload["guild_owner_id"] = str(interaction.guild.owner_id)
+    return payload
 
 async def log_to_channels(action_title: str, user: discord.User, details: str, guild: discord.Guild = None, app_name: str = "", status: str = "SUCCESS"):
     color = COLOR_SUCCESS if status == "SUCCESS" else (COLOR_DANGER if status == "DANGER" else COLOR_WARNING)
@@ -259,54 +288,205 @@ def parse_api_response(res):
     except Exception:
         return {"success": False, "detail": res.text.strip() or f"HTTP Error {res.status_code}"}
 
-def fetch_developer_apps(discord_id: str, discord_username: str, guild_id: Optional[Union[str, int]] = None):
+def fetch_developer_apps_ex(
+    discord_id: str,
+    discord_username: str,
+    guild_id: Optional[Union[str, int]] = None,
+    guild_owner_id: Optional[Union[str, int]] = None,
+    is_staff: bool = False
+):
     try:
         payload = {
             "discord_id": str(discord_id),
-            "discord_username": str(discord_username)
+            "discord_username": str(discord_username),
+            "is_staff": bool(is_staff)
         }
         if guild_id:
             payload["guild_id"] = str(guild_id)
+        if guild_owner_id:
+            payload["guild_owner_id"] = str(guild_owner_id)
         res = requests.post(f"{API_URL}/api/v1/admin/bot/apps", json=payload, timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
-            return data.get("apps", [])
-    except Exception:
-        pass
-    return []
+            return data.get("apps", []), None
+        return [], data.get("detail") or f"API Error ({res.status_code})"
+    except Exception as e:
+        return [], str(e)
 
-# ==================== HIGH-TECH STYLED DROPDOWN VIEWS ====================
+def fetch_developer_apps(
+    discord_id: str,
+    discord_username: str,
+    guild_id: Optional[Union[str, int]] = None,
+    guild_owner_id: Optional[Union[str, int]] = None,
+    is_staff: bool = False
+):
+    apps, _ = fetch_developer_apps_ex(
+        discord_id,
+        discord_username,
+        guild_id=guild_id,
+        guild_owner_id=guild_owner_id,
+        is_staff=is_staff
+    )
+    return apps
 
-class GenKeyAppSelectView(discord.ui.View):
+def fetch_apps_for_interaction_ex(interaction: discord.Interaction, effective_dev_id: str):
+    guild_owner_id = interaction.guild.owner_id if interaction.guild else None
+    is_staff = check_staff_or_owner_permission(interaction)
+    return fetch_developer_apps_ex(
+        effective_dev_id,
+        str(interaction.user.name),
+        interaction.guild_id,
+        guild_owner_id=guild_owner_id,
+        is_staff=is_staff
+    )
+
+def fetch_apps_for_interaction(interaction: discord.Interaction, effective_dev_id: str):
+    apps, _ = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
+    return apps
+
+# ==================== HIGH-TECH STYLED PAGINATED DROPDOWN VIEWS ====================
+
+class AppsListView(discord.ui.View):
+    def __init__(self, apps: list, developer_name: str, per_page: int = 10):
+        super().__init__(timeout=120)
+        self.apps = apps
+        self.developer_name = developer_name
+        self.per_page = per_page
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + per_page - 1) // per_page)
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        self.clear_items()
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0))
+            page_btn = discord.ui.Button(label=f"Page {self.page + 1}/{self.total_pages} ({len(self.apps)} Apps)", style=discord.ButtonStyle.primary, disabled=True)
+            next_btn = discord.ui.Button(label="Next ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1))
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._sync_buttons()
+                await interaction.response.edit_message(embed=self.build_embed(interaction), view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._sync_buttons()
+                await interaction.response.edit_message(embed=self.build_embed(interaction), view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
+    def build_embed(self, interaction: discord.Interaction) -> discord.Embed:
+        start = self.page * self.per_page
+        chunk = self.apps[start:start + self.per_page]
+        lines = []
+        for idx, a in enumerate(chunk, start=start + 1):
+            st = a.get("status", "enabled")
+            c_st = a.get("custom_status") or ("MAINTENANCE" if st in ("maintenance", "paused") else "ONLINE")
+            st_icon = EMOJI["alert"] if st in ("maintenance", "paused", "disabled") else EMOJI["tick"]
+            lines.append(f"`{idx}.` {st_icon} **`{a['name']}`** — ID `#{a['id']}` • `v{a.get('version', '1.0')}` • `{c_st}`")
+
+        showing_text = f"Showing {start + 1}-{start + len(chunk)} of {len(self.apps)}" if chunk else "Showing 0 of 0"
+        embed = discord.Embed(
+            title=f"{EMOJI['bot']}  AUTH APPLICATIONS ({len(self.apps)} Total)",
+            description=(
+                f"**Workspace:** `@{self.developer_name}`\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                + ("\n".join(lines) if lines else "> No applications found.") +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"{EMOJI['dot']} *Page {self.page + 1} of {self.total_pages} • {showing_text}*"
+            ),
+            color=COLOR_INFO
+        )
+        embed.set_footer(text="Joyst Auth • All Applications Directory", icon_url=interaction.user.display_avatar.url)
+        return embed
+
+
+class PaginatedAppSelectBase(discord.ui.View):
+    PAGE_SIZE = 25
+
+    def __init__(self, apps: list, placeholder: str, emoji: discord.PartialEmoji, description_fmt=None, timeout: int = 90):
+        super().__init__(timeout=timeout)
+        self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
+        self._placeholder = placeholder
+        self._emoji = emoji
+        self._description_fmt = description_fmt or (lambda a: f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node")
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._render_items()
+
+    def _render_items(self):
+        self.clear_items()
+        start = self.page * self.PAGE_SIZE
+        page_apps = self.apps[start:start + self.PAGE_SIZE]
+        options = [
+            discord.SelectOption(
+                label=(a.get("name") or f"App #{a['id']}")[:100],
+                description=self._description_fmt(a)[:100],
+                emoji=self._emoji,
+                value=str(a["id"])
+            )
+            for a in page_apps
+        ]
+        ph = f"{self._placeholder} (Page {self.page + 1}/{self.total_pages})" if self.total_pages > 1 else self._placeholder
+        select = discord.ui.Select(
+            placeholder=ph[:150],
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0
+        )
+        select.callback = self._on_select
+        self.add_item(select)
+
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=1)
+            page_btn = discord.ui.Button(label=f"Page {self.page + 1}/{self.total_pages} ({len(self.apps)} Apps)", style=discord.ButtonStyle.primary, disabled=True, row=1)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=1)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._render_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._render_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
+    async def _on_select(self, interaction: discord.Interaction):
+        selected_id = interaction.data["values"][0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        selected_app = app_obj.get("name", selected_id)
+        await self.handle_app_selected(interaction, selected_app)
+
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
+        raise NotImplementedError
+
+
+class GenKeyAppSelectView(PaginatedAppSelectBase):
     def __init__(self, days: int, count: int, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.days = days
         self.count = count
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="⚡ Choose Application to Generate Keys...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
 
         embed_loading = discord.Embed(
             title=f"{EMOJI['loading']}  MINTING ENCLAVE LICENSE KEYS...",
@@ -322,15 +502,15 @@ class GenKeyAppSelectView(discord.ui.View):
         await interaction.response.edit_message(embed=embed_loading, view=None)
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/genkey", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "app_name": selected_app,
-                "count": self.count,
-                "duration_days": self.days,
-                "level": "default",
-                "mask": "JOYST-XXXX-XXXX-XXXX"
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/genkey", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                app_name=selected_app,
+                count=self.count,
+                duration_days=self.days,
+                level="default",
+                mask="JOYST-XXXX-XXXX-XXXX"
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 keys = data.get("keys", [])
@@ -363,37 +543,20 @@ class GenKeyAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
-class AddUserAppSelectView(discord.ui.View):
+class AddUserAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, password: str, days: int, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.password = password
         self.days = days
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="👤 Choose Application for Client...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
 
         embed_loading = discord.Embed(
             title=f"{EMOJI['loading']}  PROVISIONING CLIENT ACCOUNT...",
@@ -409,15 +572,15 @@ class AddUserAppSelectView(discord.ui.View):
         await interaction.response.edit_message(embed=embed_loading, view=None)
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/adduser", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "app_name": selected_app,
-                "username": self.username,
-                "password": self.password,
-                "duration_days": self.days,
-                "subscription_tier": "default"
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/adduser", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                app_name=selected_app,
+                username=self.username,
+                password=self.password,
+                duration_days=self.days,
+                subscription_tier="default"
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 embed = discord.Embed(
@@ -447,45 +610,29 @@ class AddUserAppSelectView(discord.ui.View):
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
 
-class MaintenanceAppSelectView(discord.ui.View):
+class MaintenanceAppSelectView(PaginatedAppSelectBase):
     def __init__(self, effective_dev_id: str, apps: list, guild: discord.Guild, custom_msg: str = ""):
-        super().__init__(timeout=90)
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
         self.custom_msg = custom_msg
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"ID: #{a['id']} • Version: v{a.get('version', '1.0')}",
-                emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🚨 Choose Application to Toggle Maintenance...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
+            description_fmt=lambda a: f"ID: #{a['id']} • Version: v{a.get('version', '1.0')}"
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/maintenance", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "app_name": selected_app,
-                "state": "toggle",
-                "message": self.custom_msg or None
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/maintenance", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                app_name=selected_app,
+                state="toggle",
+                message=self.custom_msg or None
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 is_m = data.get("is_maintenance", False)
@@ -516,48 +663,32 @@ class MaintenanceAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.followup.send(f"Error: {e}")
 
-class WarningAppSelectView(discord.ui.View):
+class WarningAppSelectView(PaginatedAppSelectBase):
     def __init__(self, title: str, message: str, warn_type: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.title_text = title
         self.message_text = message
         self.warn_type = warn_type
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"Broadcast Notice to v{a.get('version', '1.0')} Executables",
-                emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="📢 Choose Application to Broadcast Notice...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
+            description_fmt=lambda a: f"Broadcast Notice to v{a.get('version', '1.0')} Executables"
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/warning", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "app_name": selected_app,
-                "title": self.title_text,
-                "message": self.message_text,
-                "type": self.warn_type
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/warning", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                app_name=selected_app,
+                title=self.title_text,
+                message=self.message_text,
+                type=self.warn_type
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 embed = discord.Embed(
@@ -587,44 +718,27 @@ class WarningAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.followup.send(f"Error: {e}")
 
-class ResetHwidAppSelectView(discord.ui.View):
+class ResetHwidAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="9093settings", id=1441087243996496079, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🔄 Choose Application to Reset HWID...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="9093settings", id=1441087243996496079, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/resethwid", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "target_username": self.username.strip(),
-                "app_name": selected_app
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/resethwid", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                target_username=self.username.strip(),
+                app_name=selected_app
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 embed = discord.Embed(
@@ -657,44 +771,27 @@ class ResetHwidAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
-class UserInfoAppSelectView(discord.ui.View):
+class UserInfoAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🔍 Choose Application to Inspect User...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/userinfo", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "target_username": self.username.strip(),
-                "app_name": selected_app
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/userinfo", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                target_username=self.username.strip(),
+                app_name=selected_app
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 u = data["user"]
@@ -725,46 +822,29 @@ class UserInfoAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
-class BanAppSelectView(discord.ui.View):
+class BanAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, reason: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.reason = reason
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="redtick", id=1441097679407943782, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🔨 Choose Application to Ban Client...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="redtick", id=1441097679407943782, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/ban", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "target_username": self.username.strip(),
-                "reason": self.reason.strip(),
-                "app_name": selected_app
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/ban", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                target_username=self.username.strip(),
+                reason=self.reason.strip(),
+                app_name=selected_app
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 embed = discord.Embed(
@@ -793,44 +873,27 @@ class BanAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
-class UnbanAppSelectView(discord.ui.View):
+class UnbanAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="CB_greentick", id=1441097547350282260, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🔓 Choose Application to Unban Client...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="CB_greentick", id=1441097547350282260, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/unban", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "target_username": self.username.strip(),
-                "app_name": selected_app
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/unban", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                target_username=self.username.strip(),
+                app_name=selected_app
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 embed = discord.Embed(
@@ -858,44 +921,27 @@ class UnbanAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
-class DelUserAppSelectView(discord.ui.View):
+class DelUserAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="redtick", id=1441097679407943782, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🗑️ Choose Application to Delete Client...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="redtick", id=1441097679407943782, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/deluser", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "target_username": self.username.strip(),
-                "app_name": selected_app
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/deluser", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                target_username=self.username.strip(),
+                app_name=selected_app
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 embed = discord.Embed(
@@ -924,62 +970,92 @@ class DelUserAppSelectView(discord.ui.View):
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
 class ListKeysDropdownView(discord.ui.View):
+    PAGE_SIZE = 25
+
     def __init__(self, effective_dev_id: str, apps: list, guild: discord.Guild):
         super().__init__(timeout=120)
         self.effective_dev_id = effective_dev_id
         self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
         self.guild = guild
         self.selected_app = apps[0]["name"] if apps else None
         self.selected_status = "unused"
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._build_items()
 
-        # 1. High-Tech App Selector Dropdown
+    def _build_items(self):
+        self.clear_items()
+        start = self.page * self.PAGE_SIZE
+        page_apps = self.apps[start:start + self.PAGE_SIZE]
         app_options = [
             discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online",
-                value=a["name"],
+                label=(a.get("name") or f"App #{a['id']}")[:100],
+                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online"[:100],
+                value=str(a["id"]),
                 emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                default=(i==0)
+                default=(a["name"] == self.selected_app)
             )
-            for i, a in enumerate(apps[:20])
+            for a in page_apps
         ]
-        self.app_select = discord.ui.Select(placeholder="📱 Select Application to Inspect...", options=app_options, row=0)
+        ph = f"📱 Select Application (Page {self.page + 1}/{self.total_pages})..." if self.total_pages > 1 else "📱 Select Application to Inspect..."
+        self.app_select = discord.ui.Select(placeholder=ph, options=app_options, row=0)
         self.app_select.callback = self.app_callback
         self.add_item(self.app_select)
 
-        # 2. High-Tech Status Filter Dropdown
         status_options = [
-            discord.SelectOption(label="Unused Keys Only (Fresh)", description="Keys ready to be redeemed by clients", value="unused", emoji="🟢", default=True),
-            discord.SelectOption(label="Used Keys Only (Redeemed)", description="Keys currently bound to active clients", value="used", emoji="🔴"),
-            discord.SelectOption(label="Complete Vault (All Keys)", description="Show all keys in this application", value="all", emoji="🌐")
+            discord.SelectOption(label="Unused Keys Only (Fresh)", description="Keys ready to be redeemed by clients", value="unused", emoji="🟢", default=(self.selected_status == "unused")),
+            discord.SelectOption(label="Used Keys Only (Redeemed)", description="Keys currently bound to active clients", value="used", emoji="🔴", default=(self.selected_status == "used")),
+            discord.SelectOption(label="Complete Vault (All Keys)", description="Show all keys in this application", value="all", emoji="🌐", default=(self.selected_status == "all"))
         ]
         self.status_select = discord.ui.Select(placeholder="🔍 Filter Vault Status...", options=status_options, row=1)
         self.status_select.callback = self.status_callback
         self.add_item(self.status_select)
 
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=2)
+            page_btn = discord.ui.Button(label=f"Apps {self.page + 1}/{self.total_pages} ({len(self.apps)} Total)", style=discord.ButtonStyle.primary, disabled=True, row=2)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=2)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
     async def app_callback(self, interaction: discord.Interaction):
-        self.selected_app = self.app_select.values[0]
-        for opt in self.app_select.options:
-            opt.default = (opt.value == self.selected_app)
+        selected_id = self.app_select.values[0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        self.selected_app = app_obj.get("name", selected_id)
+        self._build_items()
         await self.render_keys(interaction)
 
     async def status_callback(self, interaction: discord.Interaction):
         self.selected_status = self.status_select.values[0]
-        for opt in self.status_select.options:
-            opt.default = (opt.value == self.selected_status)
+        self._build_items()
         await self.render_keys(interaction)
 
     async def render_keys(self, interaction: discord.Interaction):
         if not interaction.response.is_done():
             await interaction.response.defer()
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/listkeys", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "app_name": self.selected_app,
-                "status_filter": self.selected_status,
-                "limit": 20
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/listkeys", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                app_name=self.selected_app,
+                status_filter=self.selected_status,
+                limit=20
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 keys = data.get("keys", [])
@@ -1018,43 +1094,76 @@ class ListKeysDropdownView(discord.ui.View):
             await interaction.edit_original_response(content=f"Error: {e}", view=self)
 
 class ListUsersDropdownView(discord.ui.View):
+    PAGE_SIZE = 25
+
     def __init__(self, effective_dev_id: str, apps: list, guild: discord.Guild):
         super().__init__(timeout=120)
         self.effective_dev_id = effective_dev_id
         self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
         self.guild = guild
         self.selected_app = apps[0]["name"] if apps else None
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._build_items()
 
+    def _build_items(self):
+        self.clear_items()
+        start = self.page * self.PAGE_SIZE
+        page_apps = self.apps[start:start + self.PAGE_SIZE]
         app_options = [
             discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online",
-                value=a["name"],
+                label=(a.get("name") or f"App #{a['id']}")[:100],
+                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online"[:100],
+                value=str(a["id"]),
                 emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                default=(i==0)
+                default=(a["name"] == self.selected_app)
             )
-            for i, a in enumerate(apps[:20])
+            for a in page_apps
         ]
-        self.app_select = discord.ui.Select(placeholder="📱 Select Application to view clients...", options=app_options, row=0)
+        ph = f"📱 Select Application (Page {self.page + 1}/{self.total_pages})..." if self.total_pages > 1 else "📱 Select Application to view clients..."
+        self.app_select = discord.ui.Select(placeholder=ph, options=app_options, row=0)
         self.app_select.callback = self.app_callback
         self.add_item(self.app_select)
 
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=1)
+            page_btn = discord.ui.Button(label=f"Apps {self.page + 1}/{self.total_pages} ({len(self.apps)} Total)", style=discord.ButtonStyle.primary, disabled=True, row=1)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=1)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
     async def app_callback(self, interaction: discord.Interaction):
-        self.selected_app = self.app_select.values[0]
-        for opt in self.app_select.options:
-            opt.default = (opt.value == self.selected_app)
+        selected_id = self.app_select.values[0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        self.selected_app = app_obj.get("name", selected_id)
+        self._build_items()
         await self.render_users(interaction)
 
     async def render_users(self, interaction: discord.Interaction):
         if not interaction.response.is_done():
             await interaction.response.defer()
         try:
-            res = requests.post(f"{API_URL}/api/v1/admin/bot/listusers", json={
-                "discord_id": self.effective_dev_id,
-                "discord_username": str(interaction.user.name),
-                "app_name": self.selected_app,
-                "limit": 20
-            }, timeout=15)
+            res = requests.post(f"{API_URL}/api/v1/admin/bot/listusers", json=build_bot_payload(
+                interaction,
+                self.effective_dev_id,
+                app_name=self.selected_app,
+                limit=20
+            ), timeout=15)
             data = parse_api_response(res)
             if res.status_code == 200 and data.get("success"):
                 users = data.get("users", [])
@@ -1103,16 +1212,15 @@ async def genkey(interaction: discord.Interaction, days: int, count: int):
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name), interaction.guild_id)
+    apps, err = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
     if not apps:
         embed = discord.Embed(
             title=f"{EMOJI['cross']}  SERVER NOT LINKED",
             description=(
-                f"### {EMOJI['alert']} No Linked Developer Account Found!\n\n"
-                f"{EMOJI['arrow']} This Discord Server is not linked to any Joyst Auth Developer Account.\n"
-                f"{EMOJI['arrow']} **To fix:** Run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**\n\n"
+                f"### {EMOJI['alert']} {err or 'No Linked Developer Account Found!'}\n\n"
+                f"{EMOJI['arrow']} If the Server Owner/Developer hasn't linked yet, ask them to run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**.\n\n"
                 f"**━━━━━━━━━━━━━━━━━━━━━━━━━━━━━**\n"
-                f"{EMOJI['dot']} *After running `/link`, all your applications and dropdowns will activate instantly.*"
+                f"{EMOJI['dot']} *After `/link`, all Staff/Moderators can generate keys and manage apps automatically.*"
             ),
             color=COLOR_DANGER
         )
@@ -1148,16 +1256,15 @@ async def adduser(interaction: discord.Interaction, username: str, password: str
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name), interaction.guild_id)
+    apps, err = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
     if not apps:
         embed = discord.Embed(
             title=f"{EMOJI['cross']}  SERVER NOT LINKED",
             description=(
-                f"### {EMOJI['alert']} No Linked Developer Account Found!\n\n"
-                f"{EMOJI['arrow']} This Discord Server is not linked to any Joyst Auth Developer Account.\n"
-                f"{EMOJI['arrow']} **To fix:** Run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**\n\n"
+                f"### {EMOJI['alert']} {err or 'No Linked Developer Account Found!'}\n\n"
+                f"{EMOJI['arrow']} If the Server Owner/Developer hasn't linked yet, ask them to run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**.\n\n"
                 f"**━━━━━━━━━━━━━━━━━━━━━━━━━━━━━**\n"
-                f"{EMOJI['dot']} *After running `/link`, all your applications and dropdowns will activate instantly.*"
+                f"{EMOJI['dot']} *After `/link`, all Staff/Moderators can generate keys and manage apps automatically.*"
             ),
             color=COLOR_DANGER
         )
@@ -1192,16 +1299,15 @@ async def listkeys_cmd(interaction: discord.Interaction):
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name), interaction.guild_id)
+    apps, err = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
     if not apps:
         embed = discord.Embed(
             title=f"{EMOJI['cross']}  SERVER NOT LINKED",
             description=(
-                f"### {EMOJI['alert']} No Linked Developer Account Found!\n\n"
-                f"{EMOJI['arrow']} This Discord Server is not linked to any Joyst Auth Developer Account.\n"
-                f"{EMOJI['arrow']} **To fix:** Run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**\n\n"
+                f"### {EMOJI['alert']} {err or 'No Linked Developer Account Found!'}\n\n"
+                f"{EMOJI['arrow']} If the Server Owner/Developer hasn't linked yet, ask them to run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**.\n\n"
                 f"**━━━━━━━━━━━━━━━━━━━━━━━━━━━━━**\n"
-                f"{EMOJI['dot']} *After running `/link`, all your applications and dropdowns will activate instantly.*"
+                f"{EMOJI['dot']} *After `/link`, all Staff/Moderators can generate keys and manage apps automatically.*"
             ),
             color=COLOR_DANGER
         )
@@ -1221,16 +1327,15 @@ async def listusers_cmd(interaction: discord.Interaction):
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name), interaction.guild_id)
+    apps, err = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
     if not apps:
         embed = discord.Embed(
             title=f"{EMOJI['cross']}  SERVER NOT LINKED",
             description=(
-                f"### {EMOJI['alert']} No Linked Developer Account Found!\n\n"
-                f"{EMOJI['arrow']} This Discord Server is not linked to any Joyst Auth Developer Account.\n"
-                f"{EMOJI['arrow']} **To fix:** Run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**\n\n"
+                f"### {EMOJI['alert']} {err or 'No Linked Developer Account Found!'}\n\n"
+                f"{EMOJI['arrow']} If the Server Owner/Developer hasn't linked yet, ask them to run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**.\n\n"
                 f"**━━━━━━━━━━━━━━━━━━━━━━━━━━━━━**\n"
-                f"{EMOJI['dot']} *After running `/link`, all your applications and dropdowns will activate instantly.*"
+                f"{EMOJI['dot']} *After `/link`, all Staff/Moderators can generate keys and manage apps automatically.*"
             ),
             color=COLOR_DANGER
         )
@@ -1253,16 +1358,15 @@ async def deluser_cmd(interaction: discord.Interaction, username: str, app: Opti
     effective_dev_id = get_effective_developer_id(interaction)
 
     if not app:
-        apps = fetch_developer_apps(effective_dev_id, interaction.user.name, interaction.guild_id)
+        apps, err = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
         if not apps:
             embed = discord.Embed(
                 title=f"{EMOJI['cross']}  SERVER NOT LINKED",
                 description=(
-                    f"### {EMOJI['alert']} No Linked Developer Account Found!\n\n"
-                    f"{EMOJI['arrow']} This Discord Server is not linked to any Joyst Auth Developer Account.\n"
-                    f"{EMOJI['arrow']} **To fix:** Run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**\n\n"
+                    f"### {EMOJI['alert']} {err or 'No Linked Developer Account Found!'}\n\n"
+                    f"{EMOJI['arrow']} If the Server Owner/Developer hasn't linked yet, ask them to run **`/link email_or_username:[YOUR_WEBSITE_USERNAME]`**.\n\n"
                     f"**━━━━━━━━━━━━━━━━━━━━━━━━━━━━━**\n"
-                    f"{EMOJI['dot']} *After running `/link`, all your applications and dropdowns will activate instantly.*"
+                    f"{EMOJI['dot']} *After `/link`, all Staff/Moderators can manage clients automatically.*"
                 ),
                 color=COLOR_DANGER
             )
@@ -1287,11 +1391,11 @@ async def deluser_cmd(interaction: discord.Interaction, username: str, app: Opti
         elif len(apps) == 1:
             app = apps[0]["name"]
     try:
-        payload = {
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "target_username": username.strip()
-        }
+        payload = build_bot_payload(
+            interaction,
+            effective_dev_id,
+            target_username=username.strip()
+        )
         if app:
             payload["app_name"] = app.strip()
         res = requests.post(f"{API_URL}/api/v1/admin/bot/deluser", json=payload, timeout=15)
@@ -1331,11 +1435,11 @@ async def delkey_cmd(interaction: discord.Interaction, key: str):
     effective_dev_id = get_effective_developer_id(interaction)
     await interaction.response.defer()
     try:
-        res = requests.post(f"{API_URL}/api/v1/admin/bot/delkey", json={
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "target_key": key.strip()
-        }, timeout=15)
+        res = requests.post(f"{API_URL}/api/v1/admin/bot/delkey", json=build_bot_payload(
+            interaction,
+            effective_dev_id,
+            target_key=key.strip()
+        ), timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
             embed = discord.Embed(
@@ -1371,7 +1475,7 @@ async def resethwid(interaction: discord.Interaction, username: str, app: Option
     effective_dev_id = get_effective_developer_id(interaction)
 
     if not app:
-        apps = fetch_developer_apps(effective_dev_id, interaction.user.name)
+        apps = fetch_apps_for_interaction(interaction, effective_dev_id)
         if len(apps) > 1:
             view = ResetHwidAppSelectView(username=username, effective_dev_id=effective_dev_id, apps=apps, guild=interaction.guild)
             embed = discord.Embed(
@@ -1390,11 +1494,11 @@ async def resethwid(interaction: discord.Interaction, username: str, app: Option
         elif len(apps) == 1:
             app = apps[0]["name"]
     try:
-        payload = {
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "target_username": username.strip()
-        }
+        payload = build_bot_payload(
+            interaction,
+            effective_dev_id,
+            target_username=username.strip()
+        )
         if app:
             payload["app_name"] = app.strip()
         res = requests.post(f"{API_URL}/api/v1/admin/bot/resethwid", json=payload, timeout=15)
@@ -1440,7 +1544,7 @@ async def userinfo(interaction: discord.Interaction, username: str, app: Optiona
     effective_dev_id = get_effective_developer_id(interaction)
 
     if not app:
-        apps = fetch_developer_apps(effective_dev_id, interaction.user.name)
+        apps = fetch_apps_for_interaction(interaction, effective_dev_id)
         if len(apps) > 1:
             view = UserInfoAppSelectView(username=username, effective_dev_id=effective_dev_id, apps=apps, guild=interaction.guild)
             embed = discord.Embed(
@@ -1459,13 +1563,12 @@ async def userinfo(interaction: discord.Interaction, username: str, app: Optiona
         elif len(apps) == 1:
             app = apps[0]["name"]
 
-    await interaction.response.defer()
     try:
-        payload = {
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "target_username": username.strip()
-        }
+        payload = build_bot_payload(
+            interaction,
+            effective_dev_id,
+            target_username=username.strip()
+        )
         if app:
             payload["app_name"] = app.strip()
         res = requests.post(f"{API_URL}/api/v1/admin/bot/userinfo", json=payload, timeout=15)
@@ -1495,7 +1598,7 @@ async def userinfo(interaction: discord.Interaction, username: str, app: Optiona
     except Exception as e:
         await interaction.followup.send(f"Error: {e}")
 
-# 9. /stats
+# 9. /stats & /apps
 @bot.tree.command(name="stats", description="📊 View live telemetry & stats")
 async def stats(interaction: discord.Interaction):
     effective_dev_id = get_effective_developer_id(interaction)
@@ -1503,15 +1606,25 @@ async def stats(interaction: discord.Interaction):
     try:
         res = requests.post(f"{API_URL}/api/v1/admin/bot/stats", json={
             "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name)
+            "discord_username": str(interaction.user.name),
+            "guild_id": str(interaction.guild_id) if interaction.guild_id else None,
+            "guild_owner_id": str(interaction.guild.owner_id) if interaction.guild else None,
+            "is_staff": check_staff_or_owner_permission(interaction)
         }, timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
+            apps_list = data.get("apps_list", []) or []
+            if len(apps_list) > 20:
+                apps_preview = ", ".join(apps_list[:20]) + f" *(+{len(apps_list) - 20} more — run `/apps`)*"
+            else:
+                apps_preview = ", ".join(apps_list) or "None"
+            if len(apps_preview) > 1200:
+                apps_preview = apps_preview[:1150] + "... *(run `/apps` to view all)*"
             embed = discord.Embed(
                 title=f"{EMOJI['loading']}  JOYST AUTH • DEVELOPER TELEMETRY",
                 description=(
                     f"**Overview for `@{data['developer']}`** (`{data['plan']}` Tier {EMOJI['crown']})\n\n"
-                    f"{EMOJI['arrow']} **Apps:** `{data['total_apps']}`\n"
+                    f"{EMOJI['arrow']} **Apps:** `{data['total_apps']}` ({apps_preview})\n"
                     f"{EMOJI['arrow']} **Clients:** `{data['total_users']}`\n"
                     f"{EMOJI['arrow']} **Keys Vault:** `{data['total_keys']}` (Unused: `{data['unused_keys']}` {EMOJI['tick']})\n"
                     f"{EMOJI['arrow']} **Banned Users:** `{data['banned_users']}` {EMOJI['cross']}"
@@ -1524,6 +1637,28 @@ async def stats(interaction: discord.Interaction):
             await interaction.followup.send(embed=embed)
     except Exception as e:
         await interaction.followup.send(f"Error: {e}")
+
+@bot.tree.command(name="apps", description="📱 View all Auth Applications linked to your workspace")
+async def apps_cmd(interaction: discord.Interaction):
+    effective_dev_id = get_effective_developer_id(interaction)
+    await interaction.response.defer()
+    if not check_staff_or_owner_permission(interaction):
+        await reject_unauthorized(interaction, "Authorized Staff Role Required")
+        return
+    apps, err = fetch_apps_for_interaction_ex(interaction, effective_dev_id)
+    if not apps:
+        embed = discord.Embed(
+            title=f"{EMOJI['cross']}  NO APPLICATIONS FOUND",
+            description=f"> {EMOJI['alert']} `{err or 'No linked applications found. Run /link [email_or_username] first.'}`",
+            color=COLOR_WARNING
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+        return
+    view = AppsListView(apps, str(interaction.user.name))
+    if view.total_pages > 1:
+        await interaction.followup.send(embed=view.build_embed(interaction), view=view)
+    else:
+        await interaction.followup.send(embed=view.build_embed(interaction))
 
 # 10. /link
 @bot.tree.command(name="link", description="🔗 Link this Discord Server to your Joyst Auth Developer Account")
@@ -1700,7 +1835,7 @@ async def ban(interaction: discord.Interaction, username: str, reason: str = "Ba
     effective_dev_id = get_effective_developer_id(interaction)
 
     if not app:
-        apps = fetch_developer_apps(effective_dev_id, interaction.user.name)
+        apps = fetch_apps_for_interaction(interaction, effective_dev_id)
         if len(apps) > 1:
             view = BanAppSelectView(username=username, reason=reason, effective_dev_id=effective_dev_id, apps=apps, guild=interaction.guild)
             embed = discord.Embed(
@@ -1722,12 +1857,12 @@ async def ban(interaction: discord.Interaction, username: str, reason: str = "Ba
 
     await interaction.response.defer()
     try:
-        payload = {
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "target_username": username.strip(),
-            "reason": reason.strip()
-        }
+        payload = build_bot_payload(
+            interaction,
+            effective_dev_id,
+            target_username=username.strip(),
+            reason=reason.strip()
+        )
         if app:
             payload["app_name"] = app.strip()
         res = requests.post(f"{API_URL}/api/v1/admin/bot/ban", json=payload, timeout=15)
@@ -1766,7 +1901,7 @@ async def unban(interaction: discord.Interaction, username: str, app: Optional[s
     effective_dev_id = get_effective_developer_id(interaction)
 
     if not app:
-        apps = fetch_developer_apps(effective_dev_id, interaction.user.name)
+        apps = fetch_apps_for_interaction(interaction, effective_dev_id)
         if len(apps) > 1:
             view = UnbanAppSelectView(username=username, effective_dev_id=effective_dev_id, apps=apps, guild=interaction.guild)
             embed = discord.Embed(
@@ -1787,11 +1922,11 @@ async def unban(interaction: discord.Interaction, username: str, app: Optional[s
 
     await interaction.response.defer()
     try:
-        payload = {
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "target_username": username.strip()
-        }
+        payload = build_bot_payload(
+            interaction,
+            effective_dev_id,
+            target_username=username.strip()
+        )
         if app:
             payload["app_name"] = app.strip()
         res = requests.post(f"{API_URL}/api/v1/admin/bot/unban", json=payload, timeout=15)
@@ -1866,13 +2001,13 @@ async def addreseller_cmd(interaction: discord.Interaction, username: str, passw
     effective_dev_id = get_effective_developer_id(interaction)
     await interaction.response.defer()
     try:
-        res = requests.post(f"{API_URL}/api/v1/admin/bot/addreseller", json={
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "reseller_username": username.strip(),
-            "reseller_password": password.strip(),
-            "balance": max(0, balance)
-        }, timeout=15)
+        res = requests.post(f"{API_URL}/api/v1/admin/bot/addreseller", json=build_bot_payload(
+            interaction,
+            effective_dev_id,
+            reseller_username=username.strip(),
+            reseller_password=password.strip(),
+            balance=max(0, balance)
+        ), timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
             embed = discord.Embed(
@@ -1912,12 +2047,12 @@ async def addbalance_cmd(interaction: discord.Interaction, username: str, credit
     effective_dev_id = get_effective_developer_id(interaction)
     await interaction.response.defer()
     try:
-        res = requests.post(f"{API_URL}/api/v1/admin/bot/addbalance", json={
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "reseller_username": username.strip(),
-            "amount": credits
-        }, timeout=15)
+        res = requests.post(f"{API_URL}/api/v1/admin/bot/addbalance", json=build_bot_payload(
+            interaction,
+            effective_dev_id,
+            reseller_username=username.strip(),
+            amount=credits
+        ), timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
             embed = discord.Embed(
@@ -1949,11 +2084,11 @@ async def resellerinfo_cmd(interaction: discord.Interaction, username: str):
     effective_dev_id = get_effective_developer_id(interaction)
     await interaction.response.defer()
     try:
-        res = requests.post(f"{API_URL}/api/v1/admin/bot/resellerinfo", json={
-            "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name),
-            "reseller_username": username.strip()
-        }, timeout=15)
+        res = requests.post(f"{API_URL}/api/v1/admin/bot/resellerinfo", json=build_bot_payload(
+            interaction,
+            effective_dev_id,
+            reseller_username=username.strip()
+        ), timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
             r = data["reseller"]
@@ -1983,7 +2118,7 @@ async def maintenance_cmd(interaction: discord.Interaction, custom_message: str 
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(f"{EMOJI['alert']} **No Apps found!** Run `/link [email_or_username]` first.", ephemeral=True)
         return
@@ -2018,7 +2153,7 @@ async def warning_cmd(interaction: discord.Interaction, title: str, message: str
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(f"{EMOJI['alert']} **No Apps found!** Run `/link [email_or_username]` first.", ephemeral=True)
         return
@@ -2143,6 +2278,7 @@ async def help_cmd(interaction: discord.Interaction):
             f"{EMOJI['arrow']} **`/resethwid [user]`** — Clear HWID Lock for Client\n"
             f"{EMOJI['arrow']} **`/userinfo [user]`** — View Full Profile & Expiry\n"
             f"{EMOJI['arrow']} **`/stats`** — Live Dashboard Stats\n"
+            f"{EMOJI['arrow']} **`/apps`** — View All Auth Applications\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
         ),
         color=COLOR_BRAND
@@ -2151,4 +2287,7 @@ async def help_cmd(interaction: discord.Interaction):
 
 
 if __name__ == "__main__":
+    if not TOKEN:
+        print("[JOYST BOT ERROR] Discord Bot Token missing! Set DISCORD_BOT_TOKEN in Pterodactyl Startup/Variables or put your valid bot token inside config.json.")
+        sys.exit(1)
     bot.run(TOKEN)
