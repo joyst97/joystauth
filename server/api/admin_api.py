@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, func, or_
 from pydantic import BaseModel
 
-from ..database import get_db, Application, User, License, AppVariable, AppFile, AuditLog, Developer, SubscriptionTier, Blacklist, Reseller, PlanKey, AppNotification, CustomClient
+from ..database import get_db, Application, User, License, AppVariable, AppFile, AuditLog, Developer, SubscriptionTier, Blacklist, Reseller, PlanKey, AppNotification, CustomClient, GuildBotConfig
 from ..security import decode_access_token, generate_random_token, generate_license_key, hash_password
 from ..config import log_audit, send_discord_webhook
 from .auth_api import get_current_developer
@@ -191,21 +191,7 @@ class TestWebhookRequest(BaseModel):
 # ==================== 1. APPLICATIONS ====================
 @router.get("/apps")
 async def list_apps(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
-    # Auto-heal: If applications match dev.owner_id or dev.id, ensure developer_id is in sync
-    try:
-        if dev.owner_id:
-            db.query(Application).filter(Application.owner_id == dev.owner_id, Application.developer_id != dev.id).update({"developer_id": dev.id}, synchronize_session=False)
-            db.commit()
-    except Exception:
-        db.rollback()
-
-    query = db.query(Application).filter((Application.developer_id == dev.id) | (Application.owner_id == dev.owner_id))
-    if getattr(dev, "is_custom_client", False):
-        allowed = getattr(dev, "allowed_apps_list", [])
-        app_ids = [int(x) for x in allowed if x.isdigit()]
-        app_names = [x for x in allowed if not x.isdigit()]
-        query = query.filter((Application.id.in_(app_ids)) | (Application.name.in_(app_names)))
-    apps = query.all()
+    apps = get_bot_accessible_apps(db, dev)
     app_ids = [app.id for app in apps]
 
     user_counts = dict(db.query(User.app_id, func.count(User.id)).filter(User.app_id.in_(app_ids)).group_by(User.app_id).all()) if app_ids else {}
@@ -1646,13 +1632,7 @@ async def clear_audit_logs(app_id: int, dev: Developer = Depends(get_current_dev
 
 @router.get("/stats")
 async def get_developer_stats(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
-    query = db.query(Application).filter((Application.developer_id == dev.id) | (Application.owner_id == dev.owner_id))
-    if getattr(dev, "is_custom_client", False):
-        allowed = getattr(dev, "allowed_apps_list", [])
-        app_ids_allowed = [int(x) for x in allowed if x.isdigit()]
-        app_names_allowed = [x for x in allowed if not x.isdigit()]
-        query = query.filter((Application.id.in_(app_ids_allowed)) | (Application.name.in_(app_names_allowed)))
-    dev_apps = query.all()
+    dev_apps = get_bot_accessible_apps(db, dev)
     app_ids = [a.id for a in dev_apps]
     
     total_apps = len(dev_apps)
@@ -1711,26 +1691,58 @@ async def get_developer_stats(dev: Developer = Depends(get_current_developer), d
 
 
 # ==================== UNIVERSAL DISCORD BOT DEVELOPER & STAFF RESOLVER ====================
+def _attach_custom_client_context(db: Session, client: CustomClient) -> Optional[Developer]:
+    dev = db.query(Developer).filter(Developer.id == client.developer_id).first()
+    if not dev:
+        return None
+    dev.is_custom_client = True
+    dev.custom_client_id = client.id
+    dev.custom_client_username = client.username
+    dev.allowed_apps_raw = client.allowed_apps or ""
+    dev.allowed_apps_list = [x.strip() for x in (client.allowed_apps or "").split(",") if x.strip()]
+    return dev
+
 def get_bot_accessible_apps(db: Session, dev: Developer) -> List[Application]:
-    """Returns ONLY the apps accessible to the developer or custom client."""
+    """Returns all apps accessible to the developer or custom client in deterministic order."""
+    # Auto-heal: If applications match dev.owner_id, ensure developer_id is in sync
+    try:
+        if getattr(dev, "owner_id", None):
+            db.query(Application).filter(
+                Application.owner_id == dev.owner_id,
+                Application.developer_id != dev.id
+            ).update({"developer_id": dev.id}, synchronize_session=False)
+            db.commit()
+    except Exception:
+        db.rollback()
+
+    if getattr(dev, "owner_id", None):
+        base_query = db.query(Application).filter(
+            (Application.developer_id == dev.id) | (Application.owner_id == dev.owner_id)
+        )
+    else:
+        base_query = db.query(Application).filter(Application.developer_id == dev.id)
+
     if getattr(dev, "is_custom_client", False):
-        allowed = getattr(dev, "allowed_apps_list", [])
+        allowed = [x.strip() for x in getattr(dev, "allowed_apps_list", []) if x and x.strip()]
         if not allowed:
             return []
+        if any(x.lower() in ("all", "*") for x in allowed):
+            return base_query.order_by(Application.id.asc()).all()
+
         int_ids = [int(x) for x in allowed if x.isdigit()]
-        name_strings = [x for x in allowed if not x.isdigit()]
-        
-        query = db.query(Application)
+        name_strings = [x.lower() for x in allowed if not x.isdigit()]
+
         if int_ids and name_strings:
-            return query.filter((Application.id.in_(int_ids)) | (Application.name.in_(name_strings))).all()
+            return base_query.filter(
+                (Application.id.in_(int_ids)) | (func.lower(Application.name).in_(name_strings))
+            ).order_by(Application.id.asc()).all()
         elif int_ids:
-            return query.filter(Application.id.in_(int_ids)).all()
+            return base_query.filter(Application.id.in_(int_ids)).order_by(Application.id.asc()).all()
         elif name_strings:
-            return query.filter(Application.name.in_(name_strings)).all()
+            return base_query.filter(func.lower(Application.name).in_(name_strings)).order_by(Application.id.asc()).all()
         return []
-    
-    # Master developer account
-    return db.query(Application).filter(Application.developer_id == dev.id).all()
+
+    return base_query.order_by(Application.id.asc()).all()
 
 def find_bot_app(db: Session, dev: Developer, app_name: Optional[str] = None) -> Optional[Application]:
     """Finds a specific app from the accessible apps list."""
@@ -1761,49 +1773,61 @@ def resolve_bot_developer(
     d_user = str(discord_username).strip() if discord_username else ""
     g_owner = str(guild_owner_id).strip() if guild_owner_id else ""
 
-    # 0. Check if this Discord user is linked as a Custom Client (Brand Partner) FIRST
-    client = None
-    if d_id:
-        client = db.query(CustomClient).filter(CustomClient.discord_id == d_id).first()
-    if not client and d_user:
-        client = db.query(CustomClient).filter(CustomClient.username.ilike(d_user)).first()
-    if client:
-        dev = db.query(Developer).filter(Developer.id == client.developer_id).first()
-        if dev:
-            dev.is_custom_client = True
-            dev.custom_client_id = client.id
-            dev.custom_client_username = client.username
-            dev.allowed_apps_raw = client.allowed_apps or ""
-            dev.allowed_apps_list = [x.strip() for x in (client.allowed_apps or "").split(",") if x.strip()]
-            return dev
-
-    # 1. Direct personal Discord ID link to Developer
-    dev = None
+    # 1. Exact Discord ID link (Developer first, then Custom Client)
     if d_id:
         dev = db.query(Developer).filter(Developer.discord_id == d_id).first()
+        if dev:
+            return dev
+        client = db.query(CustomClient).filter(CustomClient.discord_id == d_id).first()
+        if client:
+            resolved = _attach_custom_client_context(db, client)
+            if resolved:
+                return resolved
 
-    # 2. Direct username / email match
-    if not dev and d_user:
+    # 2. Direct username / exact email match (Developer first, then Custom Client)
+    dev = None
+    if d_user:
         dev = db.query(Developer).filter(Developer.username.ilike(d_user)).first()
-    if not dev and d_user:
-        dev = db.query(Developer).filter(Developer.email.ilike(f"{d_user}%")).first()
+        if not dev and "@" in d_user:
+            dev = db.query(Developer).filter(Developer.email.ilike(d_user)).first()
+        if dev:
+            return dev
+        client = db.query(CustomClient).filter(CustomClient.username.ilike(d_user)).first()
+        if client:
+            resolved = _attach_custom_client_context(db, client)
+            if resolved:
+                return resolved
 
-    # 3. Staff Role Inheritance: Resolve Guild Owner's developer account
-    if not dev and is_staff and g_owner:
+    # 3. Staff Role Inheritance: Resolve Guild Config or Guild Owner's developer/custom client account
+    g_id = str(guild_id).strip() if guild_id else ""
+    if is_staff and g_id:
+        try:
+            g_cfg = db.query(GuildBotConfig).filter(GuildBotConfig.guild_id == g_id).first()
+            if g_cfg and g_cfg.owner_discord_id:
+                linked_owner = str(g_cfg.owner_discord_id).strip()
+                dev = db.query(Developer).filter(Developer.discord_id == linked_owner).first()
+                if dev:
+                    return dev
+                g_client = db.query(CustomClient).filter(CustomClient.discord_id == linked_owner).first()
+                if g_client:
+                    resolved = _attach_custom_client_context(db, g_client)
+                    if resolved:
+                        return resolved
+        except Exception:
+            pass
+
+    if is_staff and g_owner:
+        dev = db.query(Developer).filter(Developer.discord_id == g_owner).first()
+        if dev:
+            return dev
         g_client = db.query(CustomClient).filter(CustomClient.discord_id == g_owner).first()
         if g_client:
-            dev = db.query(Developer).filter(Developer.id == g_client.developer_id).first()
-            if dev:
-                dev.is_custom_client = True
-                dev.custom_client_id = g_client.id
-                dev.custom_client_username = g_client.username
-                dev.allowed_apps_raw = g_client.allowed_apps or ""
-                dev.allowed_apps_list = [x.strip() for x in (g_client.allowed_apps or "").split(",") if x.strip()]
-                return dev
-        dev = db.query(Developer).filter(Developer.discord_id == g_owner).first()
+            resolved = _attach_custom_client_context(db, g_client)
+            if resolved:
+                return resolved
 
     # 4. Master Admin Direct Fallback ONLY for Master Admin Discord IDs
-    if not dev and d_id:
+    if d_id:
         from ..config import MASTER_ADMIN_IDS
         if d_id in MASTER_ADMIN_IDS:
             dev = db.query(Developer).filter(Developer.email == "tgarmy859@gmail.com").first()
@@ -1899,6 +1923,69 @@ class BotLinkRequest(BaseModel):
     email_or_username: str
     password: Optional[str] = None
     owner_id: Optional[str] = None
+    guild_id: Optional[str] = None
+
+def _save_guild_bot_link(db: Session, guild_id: Optional[str], owner_discord_id: str, owner_username: str):
+    if not guild_id or not str(guild_id).strip():
+        return
+    g_id = str(guild_id).strip()
+    try:
+        g_cfg = db.query(GuildBotConfig).filter(GuildBotConfig.guild_id == g_id).first()
+        if not g_cfg:
+            g_cfg = GuildBotConfig(guild_id=g_id)
+            db.add(g_cfg)
+        g_cfg.owner_discord_id = owner_discord_id
+        g_cfg.owner_username = owner_username
+        g_cfg.updated_at = datetime.datetime.utcnow()
+        db.commit()
+    except Exception:
+        db.rollback()
+
+class BotGuildConfigRequest(BaseModel):
+    guild_id: str
+    owner_discord_id: Optional[str] = None
+    owner_username: Optional[str] = None
+    staff_role_ids: Optional[List[str]] = None
+    log_channel_id: Optional[str] = None
+
+@router.get("/bot/guild/{guild_id}")
+async def bot_get_guild_config(guild_id: str, db: Session = Depends(get_db)):
+    import json as _json
+    g_cfg = db.query(GuildBotConfig).filter(GuildBotConfig.guild_id == str(guild_id).strip()).first()
+    if not g_cfg:
+        return {"found": False}
+    try:
+        roles = _json.loads(g_cfg.staff_role_ids or "[]")
+    except Exception:
+        roles = []
+    return {
+        "found": True,
+        "guild_id": g_cfg.guild_id,
+        "owner_discord_id": g_cfg.owner_discord_id,
+        "owner_username": g_cfg.owner_username,
+        "staff_role_ids": roles,
+        "log_channel_id": g_cfg.log_channel_id
+    }
+
+@router.post("/bot/guild/config")
+async def bot_save_guild_config(data: BotGuildConfigRequest, db: Session = Depends(get_db)):
+    import json as _json
+    g_id = str(data.guild_id).strip()
+    g_cfg = db.query(GuildBotConfig).filter(GuildBotConfig.guild_id == g_id).first()
+    if not g_cfg:
+        g_cfg = GuildBotConfig(guild_id=g_id)
+        db.add(g_cfg)
+    if data.owner_discord_id:
+        g_cfg.owner_discord_id = str(data.owner_discord_id).strip()
+    if data.owner_username:
+        g_cfg.owner_username = str(data.owner_username).strip()
+    if data.staff_role_ids is not None:
+        g_cfg.staff_role_ids = _json.dumps([str(r) for r in data.staff_role_ids])
+    if data.log_channel_id is not None:
+        g_cfg.log_channel_id = str(data.log_channel_id).strip() if data.log_channel_id else None
+    g_cfg.updated_at = datetime.datetime.utcnow()
+    db.commit()
+    return {"success": True, "guild_id": g_id}
 
 @router.post("/bot/link")
 async def bot_link_account(data: BotLinkRequest, db: Session = Depends(get_db)):
@@ -1906,31 +1993,7 @@ async def bot_link_account(data: BotLinkRequest, db: Session = Depends(get_db)):
     ident = data.email_or_username.strip()
     discord_id_clean = str(data.discord_id).strip()
 
-    # 1. Try finding Custom Client (Brand Partner) FIRST
-    client = db.query(CustomClient).filter(
-        (CustomClient.username.ilike(ident)) |
-        (CustomClient.notes.ilike(f"%{ident}%"))
-    ).first()
-    if client:
-        client.discord_id = discord_id_clean
-        db.commit()
-        
-        allowed_raw = [x.strip() for x in (client.allowed_apps or "").split(",") if x.strip()]
-        int_ids = [int(x) for x in allowed_raw if x.isdigit()]
-        name_strings = [x for x in allowed_raw if not x.isdigit()]
-        apps = db.query(Application).filter((Application.id.in_(int_ids)) | (Application.name.in_(name_strings))).all()
-        app_names_str = ", ".join([a.name for a in apps]) if apps else "Assigned Applications"
-        
-        return {
-            "success": True,
-            "message": f"Successfully linked Discord @{data.discord_username or data.discord_id} to Brand Partner Account @{client.username}!\nAssigned Applications: {app_names_str}",
-            "developer": client.username,
-            "email": "Brand Partner Panel",
-            "plan": "Enterprise",
-            "apps_count": len(apps)
-        }
-
-    # 2. Try finding Developer
+    # 1. Try finding Developer FIRST on exact username/email/owner_id match, then Custom Client
     dev = db.query(Developer).filter(
         (Developer.email.ilike(ident)) |
         (Developer.username.ilike(ident)) |
@@ -1938,14 +2001,46 @@ async def bot_link_account(data: BotLinkRequest, db: Session = Depends(get_db)):
     ).first()
 
     if dev:
+        db.query(Developer).filter(Developer.discord_id == discord_id_clean, Developer.id != dev.id).update({"discord_id": None}, synchronize_session=False)
+        db.query(CustomClient).filter(CustomClient.discord_id == discord_id_clean).update({"discord_id": None}, synchronize_session=False)
         dev.discord_id = discord_id_clean
         db.commit()
+        _save_guild_bot_link(db, getattr(data, "guild_id", None), discord_id_clean, dev.username)
+        apps = get_bot_accessible_apps(db, dev)
         return {
             "success": True,
             "message": f"Successfully linked Discord @{data.discord_username or data.discord_id} to Developer Account @{dev.username}!",
             "developer": dev.username,
             "email": dev.email or "Google Auth",
-            "plan": dev.plan
+            "plan": dev.plan,
+            "apps_count": len(apps)
+        }
+
+    # 2. Try finding Custom Client (Brand Partner)
+    client = db.query(CustomClient).filter(
+        (CustomClient.username.ilike(ident)) |
+        (CustomClient.notes.ilike(f"%{ident}%"))
+    ).first()
+    if client:
+        db.query(CustomClient).filter(CustomClient.discord_id == discord_id_clean, CustomClient.id != client.id).update({"discord_id": None}, synchronize_session=False)
+        db.query(Developer).filter(Developer.discord_id == discord_id_clean).update({"discord_id": None}, synchronize_session=False)
+        client.discord_id = discord_id_clean
+        db.commit()
+        _save_guild_bot_link(db, getattr(data, "guild_id", None), discord_id_clean, client.username)
+
+        resolved = _attach_custom_client_context(db, client)
+        apps = get_bot_accessible_apps(db, resolved) if resolved else []
+        app_names_str = ", ".join([a.name for a in apps[:10]]) + (f" (+{len(apps) - 10} more)" if len(apps) > 10 else "")
+        if not app_names_str:
+            app_names_str = "Assigned Applications"
+
+        return {
+            "success": True,
+            "message": f"Successfully linked Discord @{data.discord_username or data.discord_id} to Brand Partner Account @{client.username}!\nAssigned Applications: {app_names_str}",
+            "developer": client.username,
+            "email": "Brand Partner Panel",
+            "plan": "Enterprise",
+            "apps_count": len(apps)
         }
 
     raise HTTPException(status_code=404, detail=f"No account found matching '{ident}'. Make sure you entered your correct Dashboard username.")
@@ -2053,6 +2148,18 @@ class BotUserActionRequest(BaseModel):
     guild_owner_id: Optional[str] = None
     is_staff: Optional[bool] = False
 
+def _resolve_bot_target_app_ids(db: Session, dev: Developer, app_name: Optional[str]) -> List[int]:
+    if app_name and app_name.strip():
+        matched_app = find_bot_app(db, dev, app_name)
+        if not matched_app:
+            raise HTTPException(status_code=404, detail=f"Application '{app_name}' not found or permission denied.")
+        return [matched_app.id]
+    apps = get_bot_accessible_apps(db, dev)
+    app_ids = [a.id for a in apps]
+    if not app_ids:
+        raise HTTPException(status_code=404, detail="No accessible applications found.")
+    return app_ids
+
 @router.post("/bot/resethwid")
 async def bot_reset_hwid(data: BotUserActionRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
@@ -2062,10 +2169,7 @@ async def bot_reset_hwid(data: BotUserActionRequest, db: Session = Depends(get_d
     if dev.plan != "Paid" and dev.plan != "Developer" and dev.plan != "Enterprise" and not getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="💎 Discord Bot integration is an exclusive PAID Plan feature. Please upgrade your plan on joystauth.cc to unlock Discord Bot access!")
 
-    apps = get_bot_accessible_apps(db, dev)
-    app_ids = [a.id for a in apps]
-    if not app_ids:
-        raise HTTPException(status_code=404, detail="No accessible applications found.")
+    app_ids = _resolve_bot_target_app_ids(db, dev, data.app_name)
 
     target = (data.target_username or data.username or "").strip()
     user = db.query(User).filter(
@@ -2092,10 +2196,7 @@ async def bot_ban_user(data: BotUserActionRequest, db: Session = Depends(get_db)
     if dev.plan != "Paid" and dev.plan != "Developer" and dev.plan != "Enterprise" and not getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="💎 Discord Bot integration is an exclusive PAID Plan feature. Please upgrade your plan on joystauth.cc to unlock Discord Bot access!")
 
-    apps = get_bot_accessible_apps(db, dev)
-    app_ids = [a.id for a in apps]
-    if not app_ids:
-        raise HTTPException(status_code=404, detail="No accessible applications found.")
+    app_ids = _resolve_bot_target_app_ids(db, dev, data.app_name)
 
     target = (data.target_username or data.username or "").strip()
     user = db.query(User).filter(
@@ -2111,7 +2212,7 @@ async def bot_ban_user(data: BotUserActionRequest, db: Session = Depends(get_db)
     db.commit()
     log_audit(db, user.app_id, "BAN_USER", username=user.username, details=user.ban_reason, status="DANGER")
 
-    return {"success": True, "message": f"User '{user.username}' banned successfully.", "username": user.username, "reason": user.ban_reason}
+    return {"success": True, "message": f"User '{user.username}' banned successfully.", "username": user.username, "reason": user.ban_reason, "app_name": user.app.name if user.app else "App"}
 
 @router.post("/bot/unban")
 async def bot_unban_user(data: BotUserActionRequest, db: Session = Depends(get_db)):
@@ -2122,10 +2223,7 @@ async def bot_unban_user(data: BotUserActionRequest, db: Session = Depends(get_d
     if dev.plan != "Paid" and dev.plan != "Developer" and dev.plan != "Enterprise" and not getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="💎 Discord Bot integration is an exclusive PAID Plan feature. Please upgrade your plan on joystauth.cc to unlock Discord Bot access!")
 
-    apps = get_bot_accessible_apps(db, dev)
-    app_ids = [a.id for a in apps]
-    if not app_ids:
-        raise HTTPException(status_code=404, detail="No accessible applications found.")
+    app_ids = _resolve_bot_target_app_ids(db, dev, data.app_name)
 
     target = (data.target_username or data.username or "").strip()
     user = db.query(User).filter(
@@ -2141,7 +2239,7 @@ async def bot_unban_user(data: BotUserActionRequest, db: Session = Depends(get_d
     db.commit()
     log_audit(db, user.app_id, "UNBAN_USER", username=user.username, details="Unbanned via Discord Bot", status="SUCCESS")
 
-    return {"success": True, "message": f"User '{user.username}' unbanned successfully.", "username": user.username}
+    return {"success": True, "message": f"User '{user.username}' unbanned successfully.", "username": user.username, "app_name": user.app.name if user.app else "App"}
 
 @router.post("/bot/userinfo")
 async def bot_user_info(data: BotUserActionRequest, db: Session = Depends(get_db)):
@@ -2152,10 +2250,7 @@ async def bot_user_info(data: BotUserActionRequest, db: Session = Depends(get_db
     if dev.plan != "Paid" and dev.plan != "Developer" and dev.plan != "Enterprise" and not getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="💎 Discord Bot integration is an exclusive PAID Plan feature. Please upgrade your plan on joystauth.cc to unlock Discord Bot access!")
 
-    apps = get_bot_accessible_apps(db, dev)
-    app_ids = [a.id for a in apps]
-    if not app_ids:
-        raise HTTPException(status_code=404, detail="No accessible applications found.")
+    app_ids = _resolve_bot_target_app_ids(db, dev, data.app_name)
 
     target = (data.target_username or data.username or "").strip()
     user = db.query(User).filter(
@@ -2235,7 +2330,18 @@ async def bot_get_developer_apps(data: BotStatsRequest, db: Session = Depends(ge
     return {
         "success": True,
         "developer": active_uname,
-        "apps": [{"id": a.id, "name": a.name, "version": a.version, "secret": a.secret} for a in apps]
+        "total_apps": len(apps),
+        "apps": [
+            {
+                "id": a.id,
+                "name": a.name,
+                "version": a.version,
+                "secret": a.secret,
+                "status": a.status,
+                "custom_status": getattr(a, "custom_status", "UNDETECTED") or "UNDETECTED"
+            }
+            for a in apps
+        ]
     }
 
 class BotAddResellerRequest(BaseModel):
@@ -2542,14 +2648,12 @@ async def bot_toggle_maintenance(data: BotMaintenanceRequest, db: Session = Depe
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
 
-    app = None
-    if data.app_name:
-        app = db.query(Application).filter(Application.developer_id == dev.id, Application.name.ilike(data.app_name)).first()
-    if not app:
-        app = db.query(Application).filter(Application.developer_id == dev.id).first()
+    if dev.plan != "Paid" and dev.plan != "Developer" and dev.plan != "Enterprise" and not getattr(dev, "is_custom_client", False):
+        raise HTTPException(status_code=403, detail="💎 Discord Bot integration is an exclusive PAID Plan feature. Please upgrade your plan on joystauth.cc to unlock Discord Bot access!")
 
+    app = find_bot_app(db, dev, data.app_name)
     if not app:
-        raise HTTPException(status_code=404, detail="No application found.")
+        raise HTTPException(status_code=404, detail="No application found or permission denied.")
 
     if data.state == "enable":
         app.status = "maintenance"
@@ -2626,6 +2730,7 @@ class BotDeleteUserRequest(BaseModel):
     discord_id: str
     discord_username: Optional[str] = ""
     target_username: str
+    app_name: Optional[str] = None
     guild_id: Optional[str] = None
     guild_owner_id: Optional[str] = None
     is_staff: Optional[bool] = False
@@ -2636,10 +2741,7 @@ async def bot_delete_user(data: BotDeleteUserRequest, db: Session = Depends(get_
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found.")
 
-    apps = get_bot_accessible_apps(db, dev)
-    app_ids = [a.id for a in apps]
-    if not app_ids:
-        raise HTTPException(status_code=404, detail="No accessible applications found.")
+    app_ids = _resolve_bot_target_app_ids(db, dev, data.app_name)
 
     u = db.query(User).filter(User.app_id.in_(app_ids), User.username.ilike(data.target_username.strip())).first()
     if not u:
@@ -2647,6 +2749,7 @@ async def bot_delete_user(data: BotDeleteUserRequest, db: Session = Depends(get_
 
     uname = u.username
     app_id = u.app_id
+    app_label = u.app.name if u.app else "App"
     db.delete(u)
     db.commit()
     log_audit(db, app_id, "USER_DELETED", details=f"Client user '{uname}' deleted via Discord by @{data.discord_username}", status="DANGER")
@@ -2654,7 +2757,8 @@ async def bot_delete_user(data: BotDeleteUserRequest, db: Session = Depends(get_
     return {
         "success": True,
         "message": f"Client user '{uname}' permanently deleted.",
-        "username": uname
+        "username": uname,
+        "app_name": app_label
     }
 
 class BotDeleteKeyRequest(BaseModel):
@@ -2730,7 +2834,7 @@ async def bot_list_users(data: BotListUsersRequest, db: Session = Depends(get_db
             {
                 "id": u.id,
                 "username": u.username,
-                "subscription": u.subscription,
+                "subscription": getattr(u, "subscription_tier", "default"),
                 "expires_at": u.expires_at.strftime("%Y-%m-%d %H:%M") if u.expires_at else "Lifetime",
                 "is_banned": u.is_banned,
                 "last_login": u.last_login.strftime("%Y-%m-%d %H:%M") if u.last_login else "Never",

@@ -338,6 +338,16 @@ class LibBypassKey(Base):
 
     client = relationship("LibBypassClient", back_populates="keys")
 
+class GuildBotConfig(Base):
+    __tablename__ = "guild_bot_configs"
+    id = Column(Integer, primary_key=True, index=True)
+    guild_id = Column(String(50), unique=True, index=True, nullable=False)
+    owner_discord_id = Column(String(50), nullable=True)
+    owner_username = Column(String(100), nullable=True)
+    staff_role_ids = Column(Text, default="[]")
+    log_channel_id = Column(String(50), nullable=True)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow)
+
 def init_db():
     Base.metadata.create_all(bind=engine)
 

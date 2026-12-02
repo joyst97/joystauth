@@ -199,47 +199,158 @@ def get_bot_payload(interaction: discord.Interaction, **extra) -> dict:
     }
     return payload
 
-def fetch_developer_apps(interaction: discord.Interaction):
+def fetch_developer_apps_ex(interaction: discord.Interaction):
     try:
         payload = get_bot_payload(interaction)
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/apps", json=payload, timeout=15)
         data = parse_api_response(res)
-        if res.status_code == 200:
-            return data.get("apps", [])
-    except Exception:
-        pass
-    return []
+        if res.status_code == 200 and data.get("success"):
+            return data.get("apps", []), None
+        return [], data.get("detail") or f"API Error ({res.status_code})"
+    except Exception as e:
+        return [], str(e)
+
+def fetch_developer_apps(interaction: discord.Interaction):
+    apps, _ = fetch_developer_apps_ex(interaction)
+    return apps
 
 
-# ==================== INTERACTIVE SELECT VIEW ====================
+# ==================== PAGINATED APP LIST & SELECT VIEWS ====================
+def _build_app_select_options(apps: list, page: int, page_size: int = 25, emoji: str = "📦") -> list:
+    start = page * page_size
+    page_apps = apps[start:start + page_size]
+    options = []
+    for app in page_apps:
+        app_id = str(app.get("id", ""))
+        raw_name = (app.get("name") or f"App #{app_id}").strip()
+        label = raw_name[:100] if raw_name else f"App #{app_id}"
+        ver = app.get("version", "1.0")
+        st = app.get("custom_status") or app.get("status") or "online"
+        desc = f"App ID: #{app_id} • v{ver} • {st}"[:100]
+        options.append(discord.SelectOption(
+            label=label,
+            description=desc,
+            emoji=emoji,
+            value=app_id
+        ))
+    return options
+
+
+class AppsListView(discord.ui.View):
+    def __init__(self, apps: list, developer_name: str, per_page: int = 10):
+        super().__init__(timeout=120)
+        self.apps = apps
+        self.developer_name = developer_name
+        self.per_page = per_page
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + per_page - 1) // per_page)
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        self.clear_items()
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0))
+            page_btn = discord.ui.Button(label=f"Page {self.page + 1}/{self.total_pages} ({len(self.apps)} Apps)", style=discord.ButtonStyle.primary, disabled=True)
+            next_btn = discord.ui.Button(label="Next ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1))
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._sync_buttons()
+                await interaction.response.edit_message(embed=self.build_embed(interaction), view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._sync_buttons()
+                await interaction.response.edit_message(embed=self.build_embed(interaction), view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
+    def build_embed(self, interaction: discord.Interaction) -> discord.Embed:
+        start = self.page * self.per_page
+        chunk = self.apps[start:start + self.per_page]
+        lines = []
+        for idx, a in enumerate(chunk, start=start + 1):
+            st = a.get("status", "enabled")
+            c_st = a.get("custom_status") or ("MAINTENANCE" if st in ("maintenance", "paused") else "ONLINE")
+            st_icon = EMOJI["alert"] if st in ("maintenance", "paused", "disabled") else EMOJI["tick"]
+            lines.append(f"`{idx}.` {st_icon} **`{a['name']}`** — ID `#{a['id']}` • `v{a.get('version', '1.0')}` • `{c_st}`")
+
+        showing_text = f"Showing {start + 1}-{start + len(chunk)} of {len(self.apps)}" if chunk else "Showing 0 of 0"
+        embed = discord.Embed(
+            title=f"{EMOJI['bot']}  AUTH APPLICATIONS ({len(self.apps)} Total)",
+            description=(
+                f"**Workspace:** `@{self.developer_name}`\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                + ("\n".join(lines) if lines else "> No applications found.") +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"{EMOJI['dot']} *Page {self.page + 1} of {self.total_pages} • {showing_text}*"
+            ),
+            color=COLOR_INFO
+        )
+        embed.set_footer(text="Joyst Auth • All Applications Directory", icon_url=interaction.user.display_avatar.url)
+        return embed
+
+
 class AppSelectView(discord.ui.View):
+    PAGE_SIZE = 25
+
     def __init__(self, action_type: str, action_data: dict, apps: list):
-        super().__init__(timeout=60)
+        super().__init__(timeout=90)
         self.action_type = action_type
         self.action_data = action_data
         self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._render_items()
 
-        options = [
-            discord.SelectOption(
-                label=app["name"],
-                description=f"App ID: #{app['id']} • Version: v{app.get('version', '1.0')}",
-                emoji="📦",
-                value=app["name"]
-            )
-            for app in apps[:25]
-        ]
-
+    def _render_items(self):
+        self.clear_items()
+        options = _build_app_select_options(self.apps, self.page, self.PAGE_SIZE)
+        placeholder = (
+            f"📱 Choose Application (Page {self.page + 1}/{self.total_pages} • {len(self.apps)} Total)..."
+            if self.total_pages > 1
+            else f"📱 Choose target Application ({len(self.apps)} Apps)..."
+        )
         select = discord.ui.Select(
-            placeholder="📱 Choose target Application...",
+            placeholder=placeholder[:150],
             min_values=1,
             max_values=1,
-            options=options
+            options=options,
+            row=0
         )
         select.callback = self.select_callback
         self.add_item(select)
 
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=1)
+            page_btn = discord.ui.Button(label=f"Page {self.page + 1}/{self.total_pages}", style=discord.ButtonStyle.primary, disabled=True, row=1)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=1)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._render_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._render_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
     async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+        selected_id = interaction.data["values"][0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        selected_app = app_obj.get("name", selected_id)
         await interaction.response.defer(ephemeral=False)
 
         if self.action_type == "genkey":
@@ -375,6 +486,96 @@ class AppSelectView(discord.ui.View):
                 )
                 await interaction.edit_original_response(content=None, embed=embed, view=None)
 
+        elif self.action_type == "resethwid":
+            self.action_data["app_name"] = selected_app
+            res = requests.post(f"{config['api_url']}/api/v1/admin/bot/resethwid", json=self.action_data, timeout=15)
+            data = parse_api_response(res)
+            if res.status_code == 200 and data.get("success"):
+                embed = discord.Embed(
+                    title=f"{EMOJI['gear']}  HWID RESET COMPLETED",
+                    description=(
+                        f"### {EMOJI['tick']} HWID lock for `{data['username']}` has been cleared!\n\n"
+                        f"{EMOJI['arrow']} **Client:** `{data['username']}`\n"
+                        f"{EMOJI['arrow']} **Application:** `{selected_app}`\n"
+                        f"{EMOJI['arrow']} **Binding Status:** `Ready for New Machine` {EMOJI['shield']}"
+                    ),
+                    color=COLOR_SUCCESS
+                )
+                embed.set_footer(text="Joyst Auth Security • joystauth.cc", icon_url=interaction.user.display_avatar.url)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+            else:
+                embed = discord.Embed(title=f"{EMOJI['cross']}  NOTICE", description=f"> {EMOJI['alert']} `{data.get('detail', 'User not found.')}`", color=COLOR_WARNING)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+
+        elif self.action_type == "userinfo":
+            self.action_data["app_name"] = selected_app
+            res = requests.post(f"{config['api_url']}/api/v1/admin/bot/userinfo", json=self.action_data, timeout=15)
+            data = parse_api_response(res)
+            if res.status_code == 200 and data.get("success"):
+                u = data["user"]
+                status_text = f"**BANNED** {EMOJI['cross']}" if u["is_banned"] else f"**ACTIVE** {EMOJI['tick']}"
+                embed = discord.Embed(
+                    title=f"{EMOJI['bot']}  CLIENTFILE: {u['username']}",
+                    description=(
+                        f"{EMOJI['arrow']} **Application:** `{u['app_name']}`\n"
+                        f"{EMOJI['arrow']} **Status:** {status_text}\n"
+                        f"{EMOJI['arrow']} **Subscription:** `{u['subscription']}` (Lv.{u['level']})\n"
+                        f"{EMOJI['arrow']} **Expires:** `{u['expires_at']}`\n"
+                        f"{EMOJI['arrow']} **Last Login IP:** `{u['last_ip']}`\n"
+                        f"{EMOJI['arrow']} **Bound HWID:** `{u['hwid'][:24]}...`" if len(u['hwid']) > 24 else f"{EMOJI['arrow']} **Bound HWID:** `{u['hwid']}`"
+                    ),
+                    color=COLOR_DANGER if u["is_banned"] else COLOR_SUCCESS
+                )
+                if u["is_banned"]:
+                    embed.add_field(name=f"{EMOJI['alert']} Ban Reason", value=f"`{u['ban_reason']}`", inline=False)
+                embed.set_footer(text="Joyst Auth Database • joystauth.cc", icon_url=interaction.user.display_avatar.url)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+            else:
+                embed = discord.Embed(title=f"{EMOJI['cross']}  NOTICE", description=f"> {EMOJI['alert']} `{data.get('detail', 'User not found.')}`", color=COLOR_WARNING)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+
+        elif self.action_type == "ban":
+            self.action_data["app_name"] = selected_app
+            res = requests.post(f"{config['api_url']}/api/v1/admin/bot/ban", json=self.action_data, timeout=15)
+            data = parse_api_response(res)
+            if res.status_code == 200 and data.get("success"):
+                embed = discord.Embed(
+                    title=f"{EMOJI['cross']}  USER ACCOUNT BANNED",
+                    description=(
+                        f"### {EMOJI['alert']} User `{data['username']}` Has Been Permanently Banned\n\n"
+                        f"{EMOJI['arrow']} **Client:** `{data['username']}`\n"
+                        f"{EMOJI['arrow']} **Application:** `{selected_app}`\n"
+                        f"{EMOJI['arrow']} **Reason:** `{data['reason']}`"
+                    ),
+                    color=COLOR_DANGER
+                )
+                embed.set_footer(text="Joyst Auth Shield • joystauth.cc", icon_url=interaction.user.display_avatar.url)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+            else:
+                embed = discord.Embed(title=f"{EMOJI['cross']}  NOTICE", description=f"> {EMOJI['alert']} `{data.get('detail', 'Failed to ban user.')}`", color=COLOR_WARNING)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+
+        elif self.action_type == "unban":
+            self.action_data["app_name"] = selected_app
+            res = requests.post(f"{config['api_url']}/api/v1/admin/bot/unban", json=self.action_data, timeout=15)
+            data = parse_api_response(res)
+            if res.status_code == 200 and data.get("success"):
+                embed = discord.Embed(
+                    title=f"{EMOJI['tick']}  USER UNBANNED",
+                    description=(
+                        f"### {EMOJI['wave']} User `{data['username']}` Access Restored\n\n"
+                        f"{EMOJI['arrow']} **Client:** `{data['username']}`\n"
+                        f"{EMOJI['arrow']} **Application:** `{selected_app}`\n"
+                        f"{EMOJI['arrow']} **Status:** `Authorized to Login` {EMOJI['shield']}"
+                    ),
+                    color=COLOR_SUCCESS
+                )
+                embed.set_footer(text="Joyst Auth Shield • joystauth.cc", icon_url=interaction.user.display_avatar.url)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+            else:
+                embed = discord.Embed(title=f"{EMOJI['cross']}  NOTICE", description=f"> {EMOJI['alert']} `{data.get('detail', 'Failed to unban user.')}`", color=COLOR_WARNING)
+                await interaction.edit_original_response(content=None, embed=embed, view=None)
+
 # ==================== SLASH COMMANDS ====================
 
 
@@ -442,6 +643,8 @@ async def help_cmd(interaction: discord.Interaction):
             f"┗ `Top up credits for an existing Reseller`\n\n"
             f"{EMOJI['arrow']} **`/stats`**\n"
             f"┗ `Live Developer Telemetry & Analytics`\n\n"
+            f"{EMOJI['arrow']} **`/apps`**\n"
+            f"┗ `View All Auth Applications in Your Workspace`\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
         ),
         color=COLOR_BRAND
@@ -461,6 +664,8 @@ async def link_cmd(interaction: discord.Interaction, email_or_username: str):
         "discord_username": str(interaction.user.name),
         "email_or_username": email_or_username.strip()
     }
+    if interaction.guild_id:
+        payload["guild_id"] = str(interaction.guild_id)
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/link", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -752,14 +957,20 @@ async def upgrade_cmd(interaction: discord.Interaction, key: str):
 @bot.tree.command(name="resethwid", description="🔄 Clear HWID lock for a client")
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 @app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.describe(username="Client username to reset")
-async def resethwid(interaction: discord.Interaction, username: str):
+@app_commands.describe(username="Client username to reset", app="Optional: Application Name (leave empty for Dropdown)")
+async def resethwid(interaction: discord.Interaction, username: str, app: Optional[str] = None):
     await interaction.response.defer(ephemeral=False)
-    payload = {
-        "discord_id": str(interaction.user.id),
-        "discord_username": str(interaction.user.name),
-        "target_username": username.strip()
-    }
+    payload = get_bot_payload(
+        interaction,
+        target_username=username.strip(),
+        app_name=app.strip() if app else None
+    )
+    if not app:
+        apps = fetch_developer_apps(interaction)
+        if len(apps) > 1:
+            view = AppSelectView("resethwid", payload, apps)
+            await interaction.followup.send(f"{EMOJI['gear']} **Select target Application to reset HWID for `{username.strip()}`:**", view=view)
+            return
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/resethwid", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -769,6 +980,7 @@ async def resethwid(interaction: discord.Interaction, username: str):
                 description=(
                     f"### {EMOJI['tick']} HWID lock for `{data['username']}` has been cleared!\n\n"
                     f"{EMOJI['arrow']} **Client:** `{data['username']}`\n"
+                    f"{EMOJI['arrow']} **Application:** `{data.get('app_name', app or 'App')}`\n"
                     f"{EMOJI['arrow']} **Binding Status:** `Ready for New Machine` {EMOJI['shield']}\n"
                     f"{EMOJI['dot']} Client will automatically lock to their next login device."
                 ),
@@ -792,17 +1004,23 @@ async def resethwid(interaction: discord.Interaction, username: str):
         await interaction.followup.send(embed=embed, ephemeral=False)
 
 # 8. /userinfo
-@bot.tree.command(name="userinfo", description="🔍 Look up a registered client'sfile, subscription & HWID")
+@bot.tree.command(name="userinfo", description="🔍 Look up a registered client's profile, subscription & HWID")
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 @app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.describe(username="Username to inspect")
-async def userinfo(interaction: discord.Interaction, username: str):
+@app_commands.describe(username="Username to inspect", app="Optional: Application Name (leave empty for Dropdown)")
+async def userinfo(interaction: discord.Interaction, username: str, app: Optional[str] = None):
     await interaction.response.defer(ephemeral=False)
-    payload = {
-        "discord_id": str(interaction.user.id),
-        "discord_username": str(interaction.user.name),
-        "target_username": username.strip()
-    }
+    payload = get_bot_payload(
+        interaction,
+        target_username=username.strip(),
+        app_name=app.strip() if app else None
+    )
+    if not app:
+        apps = fetch_developer_apps(interaction)
+        if len(apps) > 1:
+            view = AppSelectView("userinfo", payload, apps)
+            await interaction.followup.send(f"{EMOJI['bot']} **Select target Application to inspect `{username.strip()}`:**", view=view)
+            return
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/userinfo", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -844,15 +1062,21 @@ async def userinfo(interaction: discord.Interaction, username: str):
 @bot.tree.command(name="ban", description="🔨 Ban a client user from authenticating")
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 @app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.describe(username="User to ban", reason="Reason for ban")
-async def ban(interaction: discord.Interaction, username: str, reason: str = "Banned by Admin"):
+@app_commands.describe(username="User to ban", reason="Reason for ban", app="Optional: Application Name (leave empty for Dropdown)")
+async def ban(interaction: discord.Interaction, username: str, reason: str = "Banned by Admin", app: Optional[str] = None):
     await interaction.response.defer(ephemeral=False)
-    payload = {
-        "discord_id": str(interaction.user.id),
-        "discord_username": str(interaction.user.name),
-        "target_username": username.strip(),
-        "reason": reason.strip()
-    }
+    payload = get_bot_payload(
+        interaction,
+        target_username=username.strip(),
+        reason=reason.strip(),
+        app_name=app.strip() if app else None
+    )
+    if not app:
+        apps = fetch_developer_apps(interaction)
+        if len(apps) > 1:
+            view = AppSelectView("ban", payload, apps)
+            await interaction.followup.send(f"{EMOJI['alert']} **Select target Application to ban `{username.strip()}`:**", view=view)
+            return
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/ban", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -862,6 +1086,7 @@ async def ban(interaction: discord.Interaction, username: str, reason: str = "Ba
                 description=(
                     f"### {EMOJI['alert']} User `{data['username']}` Has Been Permanently Banned\n\n"
                     f"{EMOJI['arrow']} **Client:** `{data['username']}`\n"
+                    f"{EMOJI['arrow']} **Application:** `{data.get('app_name', app or 'App')}`\n"
                     f"{EMOJI['arrow']} **Reason:** `{data['reason']}`\n"
                     f"{EMOJI['dot']} All authentication attempts for this user will be rejected."
                 ),
@@ -887,14 +1112,20 @@ async def ban(interaction: discord.Interaction, username: str, reason: str = "Ba
 @bot.tree.command(name="unban", description="🔓 Unban a previously banned client user")
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 @app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.describe(username="User to unban")
-async def unban(interaction: discord.Interaction, username: str):
+@app_commands.describe(username="User to unban", app="Optional: Application Name (leave empty for Dropdown)")
+async def unban(interaction: discord.Interaction, username: str, app: Optional[str] = None):
     await interaction.response.defer(ephemeral=False)
-    payload = {
-        "discord_id": str(interaction.user.id),
-        "discord_username": str(interaction.user.name),
-        "target_username": username.strip()
-    }
+    payload = get_bot_payload(
+        interaction,
+        target_username=username.strip(),
+        app_name=app.strip() if app else None
+    )
+    if not app:
+        apps = fetch_developer_apps(interaction)
+        if len(apps) > 1:
+            view = AppSelectView("unban", payload, apps)
+            await interaction.followup.send(f"{EMOJI['tick']} **Select target Application to unban `{username.strip()}`:**", view=view)
+            return
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/unban", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -904,6 +1135,7 @@ async def unban(interaction: discord.Interaction, username: str):
                 description=(
                     f"### {EMOJI['wave']} User `{data['username']}` Access Restored\n\n"
                     f"{EMOJI['arrow']} **Client:** `{data['username']}`\n"
+                    f"{EMOJI['arrow']} **Application:** `{data.get('app_name', app or 'App')}`\n"
                     f"{EMOJI['arrow']} **Status:** `Authorized to Login` {EMOJI['shield']}"
                 ),
                 color=COLOR_SUCCESS
@@ -925,7 +1157,7 @@ async def unban(interaction: discord.Interaction, username: str):
         )
         await interaction.followup.send(embed=embed, ephemeral=False)
 
-# 10. /stats
+# 10. /stats & /apps
 @bot.tree.command(name="stats", description="📊 View live statistics of your applications, users, and licenses")
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 @app_commands.allowed_installs(guilds=True, users=True)
@@ -936,12 +1168,19 @@ async def stats(interaction: discord.Interaction):
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/stats", json=payload, timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
+            apps_list = data.get("apps_list", []) or []
+            if len(apps_list) > 20:
+                apps_preview = ", ".join(apps_list[:20]) + f" *(+{len(apps_list) - 20} more — run `/apps`)*"
+            else:
+                apps_preview = ", ".join(apps_list) or "None"
+            if len(apps_preview) > 1200:
+                apps_preview = apps_preview[:1150] + "... *(run `/apps` to view all)*"
             embed = discord.Embed(
                 title=f"{EMOJI['loading']}  JOYST AUTH • DEVELOPER TELEMETRY",
                 description=(
                     f"**Live Overview for Developer `@{data['developer']}`** (`{data['plan']}` Tier {EMOJI['crown']})\n"
                     f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                    f"{EMOJI['arrow']} **Total Applications:** ` {data['total_apps']} ` ({', '.join(data['apps_list']) or 'None'})\n"
+                    f"{EMOJI['arrow']} **Total Applications:** ` {data['total_apps']} ` ({apps_preview})\n"
                     f"{EMOJI['arrow']} **Total Registered Clients:** ` {data['total_users']} `\n"
                     f"{EMOJI['arrow']} **Total License Keys:** ` {data['total_keys']} `\n"
                     f"{EMOJI['arrow']} **Available (Unused) Keys:** ` {data['unused_keys']} ` {EMOJI['tick']}\n"
@@ -967,6 +1206,38 @@ async def stats(interaction: discord.Interaction):
         )
         await interaction.followup.send(embed=embed, ephemeral=False)
 
+@bot.tree.command(name="apps", description="📱 View all Auth Applications linked to your workspace")
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+@app_commands.allowed_installs(guilds=True, users=True)
+async def apps_cmd(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=False)
+    try:
+        payload = get_bot_payload(interaction)
+        res = requests.post(f"{config['api_url']}/api/v1/admin/bot/apps", json=payload, timeout=15)
+        data = parse_api_response(res)
+        if res.status_code == 200 and data.get("success"):
+            apps = data.get("apps", [])
+            dev_name = data.get("developer", interaction.user.name)
+            view = AppsListView(apps, dev_name)
+            if view.total_pages > 1:
+                await interaction.followup.send(embed=view.build_embed(interaction), view=view, ephemeral=False)
+            else:
+                await interaction.followup.send(embed=view.build_embed(interaction), ephemeral=False)
+        else:
+            embed = discord.Embed(
+                title=f"{EMOJI['cross']}  NOTICE",
+                description=f"> {EMOJI['alert']} `{data.get('detail', 'No linked Developer account found. Run /link first.')}`",
+                color=COLOR_WARNING
+            )
+            await interaction.followup.send(embed=embed, ephemeral=False)
+    except Exception as e:
+        embed = discord.Embed(
+            title=f"{EMOJI['cross']}  CONNECTION ERROR",
+            description=f"> {EMOJI['alert']} `{str(e)}`",
+            color=COLOR_DANGER
+        )
+        await interaction.followup.send(embed=embed, ephemeral=False)
+
 # 11. /addreseller & /addbalance
 @bot.tree.command(name="addreseller", description="💼 Create a new Reseller with key credits balance")
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
@@ -974,13 +1245,12 @@ async def stats(interaction: discord.Interaction):
 @app_commands.describe(username="Reseller username", password="Password", balance="Initial Credits")
 async def addreseller(interaction: discord.Interaction, username: str, password: str, balance: int = 50):
     await interaction.response.defer(ephemeral=False)
-    payload = {
-        "discord_id": str(interaction.user.id),
-        "discord_username": str(interaction.user.name),
-        "reseller_username": username.strip(),
-        "reseller_password": password.strip(),
-        "balance": max(0, balance)
-    }
+    payload = get_bot_payload(
+        interaction,
+        reseller_username=username.strip(),
+        reseller_password=password.strip(),
+        balance=max(0, balance)
+    )
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/addreseller", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -1019,12 +1289,11 @@ async def addreseller(interaction: discord.Interaction, username: str, password:
 @app_commands.describe(username="Reseller username", credits="Credits to add")
 async def addbalance(interaction: discord.Interaction, username: str, credits: int = 25):
     await interaction.response.defer(ephemeral=False)
-    payload = {
-        "discord_id": str(interaction.user.id),
-        "discord_username": str(interaction.user.name),
-        "reseller_username": username.strip(),
-        "amount": max(1, credits)
-    }
+    payload = get_bot_payload(
+        interaction,
+        reseller_username=username.strip(),
+        amount=max(1, credits)
+    )
     try:
         res = requests.post(f"{config['api_url']}/api/v1/admin/bot/addbalance", json=payload, timeout=15)
         data = parse_api_response(res)
@@ -1066,11 +1335,11 @@ async def addbalance(interaction: discord.Interaction, username: str, credits: i
     app_commands.Choice(name="🔄 Toggle State", value="toggle")
 ])
 async def maintenance_cmd(interaction: discord.Interaction, state: str = "toggle", message: str = ""):
-    apps = fetch_developer_apps(interaction)
+    apps, err = fetch_developer_apps_ex(interaction)
     if not apps:
         embed = discord.Embed(
-            title=f"{EMOJI['cross']}  NO LINKED ACCOUNT FOUND",
-            description=f"> {EMOJI['alert']} Please run **`/link [email_or_username]`** first to connect your Joyst account.",
+            title=f"{EMOJI['cross']}  NO APPLICATIONS FOUND",
+            description=f"> {EMOJI['alert']} `{err or 'No applications found. Please run /link [email_or_username] or create an app on joystauth.cc.'}`",
             color=COLOR_WARNING
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -1078,7 +1347,7 @@ async def maintenance_cmd(interaction: discord.Interaction, state: str = "toggle
 
     action_data = get_bot_payload(interaction, state=state, message=message.strip() if message else None)
 
-    view = AppSelectView(apps, "maintenance", action_data)
+    view = AppSelectView("maintenance", action_data, apps)
     await interaction.response.send_message("⚙️ **Select which Application to toggle Maintenance Mode:**", view=view, ephemeral=False)
 
 @bot.tree.command(name="warning", description="🚨 Broadcast an Emergency Warning / Notice to all .exe client screens")
@@ -1092,11 +1361,11 @@ async def maintenance_cmd(interaction: discord.Interaction, state: str = "toggle
     app_commands.Choice(name="🟢 Status Update (Green)", value="success")
 ])
 async def warning_cmd(interaction: discord.Interaction, title: str, message: str, severity: str = "danger"):
-    apps = fetch_developer_apps(interaction)
+    apps, err = fetch_developer_apps_ex(interaction)
     if not apps:
         embed = discord.Embed(
-            title=f"{EMOJI['cross']}  NO LINKED ACCOUNT FOUND",
-            description=f"> {EMOJI['alert']} Please run **`/link [email_or_username]`** first to connect your Joyst account.",
+            title=f"{EMOJI['cross']}  NO APPLICATIONS FOUND",
+            description=f"> {EMOJI['alert']} `{err or 'No applications found. Please run /link [email_or_username] or create an app on joystauth.cc.'}`",
             color=COLOR_WARNING
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -1104,7 +1373,7 @@ async def warning_cmd(interaction: discord.Interaction, title: str, message: str
 
     action_data = get_bot_payload(interaction, title=title.strip(), message=message.strip(), type=severity)
 
-    view = AppSelectView(apps, "warning", action_data)
+    view = AppSelectView("warning", action_data, apps)
     await interaction.response.send_message("📢 **Select which Application to Broadcast this Warning to:**", view=view, ephemeral=False)
 
 
