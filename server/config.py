@@ -67,8 +67,9 @@ ACTION_TITLES = {
     "SECURITY_BAN": f"{EMOJI['alert']}  BRUTE FORCE HWID/IP AUTO-BAN"
 }
 
-def log_audit(db: Session, app_id: int = None, action: str = "ACTION", username: str = "", ip_address: str = "", hwid: str = "", details: str = "", status: str = "INFO", extra_data: dict = None):
-    """Record an audit log and dispatch rich Discord webhook without overriding webhook profile."""
+def _write_audit_and_webhook_worker(app_id, action, username, ip_address, hwid, details, status, extra_data):
+    """Background worker to persist audit log and dispatch webhook without blocking API response."""
+    thread_db = SessionLocal()
     try:
         log_entry = AuditLog(
             app_id=app_id,
@@ -80,8 +81,8 @@ def log_audit(db: Session, app_id: int = None, action: str = "ACTION", username:
             status=status,
             timestamp=datetime.datetime.utcnow()
         )
-        db.add(log_entry)
-        db.commit()
+        thread_db.add(log_entry)
+        thread_db.commit()
 
         target_webhook = DEFAULT_DISCORD_WEBHOOK_URL
         app_name = "JOYST AUTH"
@@ -89,7 +90,7 @@ def log_audit(db: Session, app_id: int = None, action: str = "ACTION", username:
         avatar_url = "https://joystauth.cc/static/img/joyst_logo.png"
 
         if app_id:
-            app = db.query(Application).filter(Application.id == app_id).first()
+            app = thread_db.query(Application).filter(Application.id == app_id).first()
             if app:
                 app_name = app.name
                 if app.webhook_bot_name:
@@ -99,7 +100,6 @@ def log_audit(db: Session, app_id: int = None, action: str = "ACTION", username:
                 if app.webhook_url and app.webhook_url.startswith("http"):
                     target_webhook = app.webhook_url
 
-                # Granular Event Filtering Check
                 if action == "LOGIN_SUCCESS" and not getattr(app, "webhook_on_login", True):
                     return
                 if (action == "LOGIN_FAILED" or action == "LOGIN_BLOCKED") and not getattr(app, "webhook_on_failed", True):
@@ -117,14 +117,27 @@ def log_audit(db: Session, app_id: int = None, action: str = "ACTION", username:
             return
 
         if target_webhook:
-            import threading
-            threading.Thread(
-                target=send_discord_webhook,
-                args=(target_webhook, app_name, action, username, ip_address, hwid, status, details, extra_data, bot_name, avatar_url),
-                daemon=True
-            ).start()
+            send_discord_webhook(target_webhook, app_name, action, username, ip_address, hwid, status, details, extra_data, bot_name, avatar_url)
     except Exception as e:
+        try:
+            thread_db.rollback()
+        except Exception:
+            pass
         print(f"[AUDIT LOG ERROR] {e}")
+    finally:
+        thread_db.close()
+
+def log_audit(db: Session, app_id: int = None, action: str = "ACTION", username: str = "", ip_address: str = "", hwid: str = "", details: str = "", status: str = "INFO", extra_data: dict = None):
+    """Record an audit log and dispatch rich Discord webhook asynchronously without blocking the caller."""
+    try:
+        import threading
+        threading.Thread(
+            target=_write_audit_and_webhook_worker,
+            args=(app_id, action, username, ip_address, hwid, details, status, extra_data),
+            daemon=True
+        ).start()
+    except Exception as e:
+        print(f"[AUDIT LOG THREAD ERROR] {e}")
 
 
 def dispatch_discord_channel_message(channel_id: int, embed: dict):

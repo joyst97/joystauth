@@ -1879,7 +1879,7 @@ async function submitManualUser() {
             document.getElementById("manual-user-name").value = "";
             document.getElementById("manual-user-pass").value = "";
             showToast(`✅ User '${username}' created successfully!`, "success");
-            await loadUsers();
+            loadUsers();
             loadGlobalStats();
 
             // Open Discord-Style Shareable Embed Modal with Auto Copy

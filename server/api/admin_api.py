@@ -3,7 +3,7 @@ import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func, or_
+from sqlalchemy import desc, func, or_, case
 from pydantic import BaseModel
 
 from ..database import get_db, Application, User, License, AppVariable, AppFile, AuditLog, Developer, SubscriptionTier, Blacklist, Reseller, PlanKey, AppNotification, CustomClient, GuildBotConfig
@@ -711,13 +711,28 @@ async def generate_licenses(
 
     created_keys = []
     mask = data.mask or "JOYST-XXXX-XXXX-XXXX"
-
-    for _ in range(count):
+    candidate_set = set()
+    candidates = []
+    while len(candidates) < count:
         raw_key = generate_license_key(mask)
-        while db.query(License).filter(License.app_id == data.app_id, License.license_key == raw_key).first():
+        if raw_key not in candidate_set:
+            candidate_set.add(raw_key)
+            candidates.append(raw_key)
+
+    existing_rows = db.query(License.license_key).filter(
+        License.app_id == data.app_id,
+        License.license_key.in_(candidates)
+    ).all()
+    existing_set = {r[0] for r in existing_rows}
+
+    now_utc = datetime.datetime.utcnow()
+    new_licenses = []
+    for raw_key in candidates:
+        while raw_key in existing_set or (raw_key in candidate_set and raw_key in created_keys):
             raw_key = generate_license_key(mask)
-        
-        lic = License(
+        candidate_set.add(raw_key)
+        created_keys.append(raw_key)
+        new_licenses.append(License(
             app_id=data.app_id,
             license_key=raw_key,
             duration_days=data.duration_days,
@@ -725,11 +740,10 @@ async def generate_licenses(
             level_rank=data.level_rank or 1,
             status="unused",
             notes=data.notes or "",
-            created_at=datetime.datetime.utcnow()
-        )
-        db.add(lic)
-        created_keys.append(raw_key)
-    
+            created_at=now_utc
+        ))
+
+    db.add_all(new_licenses)
     db.commit()
     log_audit(db, app.id, "GENERATE_KEYS", details=f"Generated {count} keys ({data.level}, {data.duration_days} days)", status="SUCCESS")
 
@@ -1634,25 +1648,46 @@ async def clear_audit_logs(app_id: int, dev: Developer = Depends(get_current_dev
 async def get_developer_stats(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     dev_apps = get_bot_accessible_apps(db, dev)
     app_ids = [a.id for a in dev_apps]
-    
-    total_apps = len(dev_apps)
-    total_users = db.query(User).filter(User.app_id.in_(app_ids)).count() if app_ids else 0
-    total_licenses = db.query(License).filter(License.app_id.in_(app_ids)).count() if app_ids else 0
-    unused_licenses = db.query(License).filter(License.app_id.in_(app_ids), License.status == "unused").count() if app_ids else 0
-    banned_users = db.query(User).filter(User.app_id.in_(app_ids), User.is_banned == True).count() if app_ids else 0
-    total_files = db.query(AppFile).filter(AppFile.app_id.in_(app_ids)).count() if app_ids else 0
-    total_blacklists = db.query(Blacklist).filter(Blacklist.app_id.in_(app_ids)).count() if app_ids else 0
-    
-    today = datetime.datetime.utcnow().date()
-    today_start = datetime.datetime.combine(today, datetime.time.min)
-    logins_today = db.query(AuditLog).filter(AuditLog.app_id.in_(app_ids), AuditLog.action == "LOGIN_SUCCESS", AuditLog.timestamp >= today_start).count() if app_ids else 0
-    failed_logins_today = db.query(AuditLog).filter(
-        AuditLog.app_id.in_(app_ids),
-        (AuditLog.action == "LOGIN_FAILED") | (AuditLog.action == "HWID_MISMATCH"),
-        AuditLog.timestamp >= today_start
-    ).count() if app_ids else 0
+    app_map = {a.id: a.name for a in dev_apps}
 
-    recent_logs = db.query(AuditLog).filter(AuditLog.app_id.in_(app_ids)).order_by(desc(AuditLog.timestamp)).limit(10).all() if app_ids else []
+    total_apps = len(dev_apps)
+    total_users = banned_users = 0
+    total_licenses = unused_licenses = 0
+    total_files = total_blacklists = 0
+    logins_today = failed_logins_today = 0
+    recent_logs = []
+
+    if app_ids:
+        user_row = db.query(
+            func.count(User.id),
+            func.coalesce(func.sum(case((User.is_banned == True, 1), else_=0)), 0)
+        ).filter(User.app_id.in_(app_ids)).first()
+        if user_row:
+            total_users = int(user_row[0] or 0)
+            banned_users = int(user_row[1] or 0)
+
+        lic_row = db.query(
+            func.count(License.id),
+            func.coalesce(func.sum(case((License.status == "unused", 1), else_=0)), 0)
+        ).filter(License.app_id.in_(app_ids)).first()
+        if lic_row:
+            total_licenses = int(lic_row[0] or 0)
+            unused_licenses = int(lic_row[1] or 0)
+
+        total_files = db.query(func.count(AppFile.id)).filter(AppFile.app_id.in_(app_ids)).scalar() or 0
+        total_blacklists = db.query(func.count(Blacklist.id)).filter(Blacklist.app_id.in_(app_ids)).scalar() or 0
+
+        today = datetime.datetime.utcnow().date()
+        today_start = datetime.datetime.combine(today, datetime.time.min)
+        log_row = db.query(
+            func.coalesce(func.sum(case((AuditLog.action == "LOGIN_SUCCESS", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((or_(AuditLog.action == "LOGIN_FAILED", AuditLog.action == "HWID_MISMATCH"), 1), else_=0)), 0)
+        ).filter(AuditLog.app_id.in_(app_ids), AuditLog.timestamp >= today_start).first()
+        if log_row:
+            logins_today = int(log_row[0] or 0)
+            failed_logins_today = int(log_row[1] or 0)
+
+        recent_logs = db.query(AuditLog).filter(AuditLog.app_id.in_(app_ids)).order_by(desc(AuditLog.timestamp)).limit(10).all()
 
     is_cc = getattr(dev, "is_custom_client", False)
     username_display = getattr(dev, "custom_client_username", dev.username) if is_cc else dev.username
@@ -1678,7 +1713,7 @@ async def get_developer_stats(dev: Developer = Depends(get_current_developer), d
         "recent_activity": [
             {
                 "id": l.id,
-                "app_name": l.app.name if l.app else "System",
+                "app_name": app_map.get(l.app_id, "System"),
                 "username": l.username,
                 "action": l.action,
                 "ip": l.ip_address,
@@ -3058,7 +3093,6 @@ async def create_custom_client(data: CreateCustomClientRequest, dev: Developer =
     )
     db.add(new_client)
     db.commit()
-    db.refresh(new_client)
     
     log_audit(db, None, "CLIENT_CREATED", username=uname, details=f"Custom client account created for apps: {new_client.allowed_apps}", status="SUCCESS")
     return {"success": True, "message": f"Custom client '{uname}' created successfully!", "client_id": new_client.id}

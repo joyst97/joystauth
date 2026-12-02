@@ -3,6 +3,7 @@ from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 
 from .database import init_db
 from .config import send_discord_glitch_alert, send_discord_system_lifecycle_alert
@@ -19,6 +20,9 @@ app = FastAPI(
     docs_url=None,
     redoc_url=None
 )
+
+# Compress HTML, CSS, JS, and JSON responses (~75-85% smaller payloads)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # Enable CORS for web requests
 app.add_middleware(
@@ -60,8 +64,10 @@ async def enclave_security_and_cache_middleware(request: Request, call_next):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 
-        # 3. Ensure browsers and proxies always fetch the freshest 0-second updated HTML/API
-        if "text/html" in response.headers.get("content-type", "") or "application/json" in response.headers.get("content-type", ""):
+        # 3. Cache versioned static assets cleanly; keep HTML/JSON always fresh
+        if path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=604800"
+        elif "text/html" in response.headers.get("content-type", "") or "application/json" in response.headers.get("content-type", ""):
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"

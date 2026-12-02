@@ -6,7 +6,8 @@
     <title>JOYST CORPORATION AUTH | Developer Dashboard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_CLEAN_BG">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_SLEEK_BLACK">
     <script src="/static/js/theme.js"></script>
     <style>
 /* ==================== CRITICAL INLINE DASHBOARD SIDEBAR STYLES ==================== */
@@ -16,10 +17,10 @@
     width: 260px !important;
     min-width: 260px !important;
     max-width: 260px !important;
-    background: rgba(12, 3, 8, 0.96) !important;
+    background: #08080c !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
     display: flex !important;
     flex-direction: column !important;
     padding: 20px 14px !important;
@@ -29,7 +30,7 @@
     z-index: 100 !important;
     overflow-y: auto !important;
     box-sizing: border-box !important;
-    box-shadow: 10px 0 35px rgba(0, 0, 0, 0.5) !important;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.45) !important;
     flex-shrink: 0 !important;
 }
 
@@ -127,32 +128,32 @@
     height: 18px !important;
     min-width: 18px !important;
     stroke-width: 2 !important;
-    color: var(--brand-sky) !important;
+    color: var(--text-secondary) !important;
     opacity: 0.85 !important;
-    transition: all 0.2s ease !important;
-    filter: drop-shadow(0 0 5px var(--brand-scarlet)) !important;
+    transition: transform 0.18s ease, color 0.18s ease, opacity 0.18s ease !important;
+    filter: none !important;
     flex-shrink: 0 !important;
 }
 
 .nav-item:hover {
     color: #ffffff !important;
-    background: rgba(255, 255, 255, 0.04) !important;
-    border-color: var(--border-highlight) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.08) !important;
     transform: translateX(2px) !important;
 }
 
 .nav-item:hover svg {
     opacity: 1 !important;
     color: var(--brand-scarlet) !important;
-    transform: scale(1.08) !important;
-    filter: drop-shadow(0 0 8px var(--brand-scarlet)) !important;
+    transform: scale(1.04) !important;
+    filter: none !important;
 }
 
 .nav-item.active {
     color: #ffffff !important;
-    background: var(--bg-glass-card) !important;
-    border: 1px solid var(--border-glow) !important;
-    box-shadow: var(--shadow-glow) !important;
+    background: rgba(255, 255, 255, 0.07) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
     font-weight: 700 !important;
 }
 
@@ -162,16 +163,16 @@
     left: 0 !important;
     top: 20% !important;
     height: 60% !important;
-    width: 3.5px !important;
+    width: 3px !important;
     background: var(--brand-scarlet) !important;
     border-radius: 0 3px 3px 0 !important;
-    box-shadow: var(--shadow-glow) !important;
+    box-shadow: none !important;
 }
 
 .nav-item.active svg {
     color: var(--brand-scarlet) !important;
     opacity: 1 !important;
-    filter: drop-shadow(0 0 10px var(--brand-scarlet)) !important;
+    filter: none !important;
 }
 
 .sidebar-footer {
@@ -328,84 +329,7 @@
     </style>
 </head>
 <body>
-
-
-
-
-
-
-
-<!-- Joyst Auth & Cloudflare Edge Verification Gatekeeper -->
-<div id="cf-enclave-gatekeeper" style="position:fixed;top:0;left:0;width:100vw;height:100vh;background: var(--bg-main);z-index:99999999;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:system-ui, -apple-system, sans-serif;transition:opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1);">
-    <div style="text-align:center;padding:40px 30px;width:100%;max-width:460px;display:flex;flex-direction:column;align-items:center;">
-        <img src="/static/img/joyst_logo.png" alt="JOYST AUTH" style="width:76px;height:76px;object-fit:contain;border-radius:18px;margin-bottom:22px;filter: drop-shadow(0 0 25px var(--shadow-glow));">
-        <h1 style="color:#ffffff;font-size:26px;font-weight:900;letter-spacing:-0.4px;margin:0 0 10px 0;text-shadow:0 2px 10px rgba(0,0,0,0.5);">JOYST AUTH</h1>
-        <p style="color:#94a3b8;font-size:15px;font-weight:500;margin:0 0 28px 0;">Please wait while we validate your connection.</p>
-        
-        <!-- High-Tech Cloudflare Security Verification Box -->
-        <div id="cf-verification-card" style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.13);border-radius:14px;padding:14px 22px;box-shadow:0 12px 35px rgba(0,0,0,0.8),inset 0 1px 0 rgba(255,255,255,0.15);display:inline-flex;justify-content:space-between;align-items:center;width:100%;max-width:350px;min-height:70px;margin-bottom:15px;transition:all 0.35s ease;">
-            <div style="display:flex;align-items:center;gap:14px;">
-                <div id="cf-status-icon" style="width:24px;height:24px;border:2.5px solid rgba(255,255,255,0.18);border-top:2.5px solid #10b981;border-radius:50%;animation:cfSpin 0.9s linear infinite;flex-shrink:0;"></div>
-                <div style="text-align:left;">
-                    <div id="cf-status-title" style="color:#ffffff;font-size:14.5px;font-weight:800;letter-spacing:0.2px;">Verifying...</div>
-                    <div id="cf-status-sub" style="color:#94a3b8;font-size:11.5px;font-weight:600;line-height:1.3;">Validating browser integrity & security shield...</div>
-                </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;opacity:0.9;padding-left:10px;">
-                <svg width="24" height="16" viewBox="0 0 38 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M29.5 9.5C28.8 4.2 24.2 0 18.8 0C14.4 0 10.5 2.8 9.1 7C4 7.6 0 12 0 17.3C0 23.2 4.8 24 10.5 24H29.5C34.2 24 38 20.2 38 15.5C38 11.2 34.3 9.7 29.5 9.5Z" fill="#F38020"/>
-                    <path d="M29.5 24H10.5C5.8 24 2 20.2 2 15.5C2 11.4 5 8 9.1 7.2C10.5 2.8 14.4 0 18.8 0C24.2 0 28.8 4.2 29.5 9.5C34.3 9.7 38 11.2 38 15.5C38 20.2 34.2 24 29.5 24Z" fill="#FAAE40"/>
-                </svg>
-                <span style="color:#ffffff;font-size:11.5px;font-weight:900;letter-spacing:0.5px;">CLOUDFLARE</span>
-            </div>
-        </div>
-    </div>
-</div>
-<style>
-@keyframes cfSpin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-}
-</style>
-<script>
-(function() {
-    setTimeout(function() {
-        const icon = document.getElementById('cf-status-icon');
-        const title = document.getElementById('cf-status-title');
-        const sub = document.getElementById('cf-status-sub');
-        const card = document.getElementById('cf-verification-card');
-
-        if (icon && title && sub && card) {
-            icon.style.animation = 'none';
-            icon.style.border = 'none';
-            icon.style.borderRadius = '0';
-            icon.innerHTML = '<span style="color:#10b981;font-size:22px;font-weight:900;line-height:1;">✓</span>';
-            title.textContent = 'Success!';
-            title.style.color = '#10b981';
-            sub.textContent = "Verified by Cloudflare Edge & Joyst Enclave";
-            card.style.borderColor = 'rgba(16, 185, 129, 0.45)';
-            card.style.boxShadow = '0 12px 35px rgba(0,0,0,0.8), 0 0 30px rgba(16, 185, 129, 0.25)';
-        }
-
-        setTimeout(function() {
-            const gk = document.getElementById('cf-enclave-gatekeeper');
-            if (gk) {
-                gk.style.opacity = '0';
-                setTimeout(function() { gk.style.display = 'none'; }, 450);
-            }
-        }, 900);
-    }, 1300);
-})();
-</script>
-
-
-
-
-
-
-
-
-    <!-- Clean Static Background -->
+<!-- Clean Static Background -->
     <div id="sidebar-mobile-overlay" class="mobile-overlay" onclick="toggleMobileSidebar()"></div>
     <div class="app-container">
         <!-- Modern Sidebar -->
@@ -552,7 +476,7 @@
                             <span id="current-theme-label" style="color: #fff;">Theme</span>
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>
                         </button>
-                        <div class="theme-dropdown-menu" id="theme-dropdown-menu" style="display: none; position: absolute; right: 0; top: calc(100% + 8px); width: 200px; background: rgba(14, 8, 18, 0.96); backdrop-filter: blur(25px); border: 1px solid var(--border-highlight); border-radius: 12px; padding: 6px; box-shadow: 0 15px 40px rgba(0,0,0,0.85); z-index: 100000;">
+                        <div class="theme-dropdown-menu" id="theme-dropdown-menu" style="display: none; position: absolute; right: 0; top: calc(100% + 8px); width: 200px; background: #0c0c11; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 6px; box-shadow: 0 16px 40px rgba(0,0,0,0.85); z-index: 100000;">
                             <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; padding: 6px 10px 4px 10px; letter-spacing: 0.5px;">Theme Preset</div>
                             <div class="theme-opt-item" onclick="setDashboardTheme('cyan')" style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: #fff; font-size: 12px; font-weight: 700;">
                                 <span style="width: 12px; height: 12px; border-radius: 50%; background: #00f2fe; box-shadow: 0 0 8px #00f2fe; display: inline-block;"></span>
@@ -2442,7 +2366,7 @@
     <script src="/static/js/particles.js?v=20261202_CLEAN_BG"></script>
     <script src="/static/js/reactbits.js?v=3.0.0"></script>
     <!-- Dashboard Controller -->
-    <script src="/static/js/dashboard.js?v=20261202_CC_SEARCH"></script>
+    <script src="/static/js/dashboard.js?v=20261202_FAST"></script>
     <script src="/static/js/shield_defense.js?v=3.0.0"></script>
     <script>
         if (typeof initDashboard === "function") {
