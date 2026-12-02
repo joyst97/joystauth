@@ -45,8 +45,8 @@
     --radius-xl: 28px;
     --radius-full: 9999px;
 
-    --glass-blur: blur(32px);
-    --glass-blur-heavy: blur(48px);
+    --glass-blur: none;
+    --glass-blur-heavy: blur(8px);
 
     --shadow-glass: 0 25px 60px -10px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     --shadow-glow: 0 0 45px rgba(0, 242, 254, 0.4);
@@ -276,70 +276,24 @@
 
 body {
     background-color: var(--bg-main);
+    background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, color-mix(in srgb, var(--brand-scarlet) 7%, transparent), transparent 70%),
+        radial-gradient(ellipse 60% 35% at 90% 105%, color-mix(in srgb, var(--brand-primary) 5%, transparent), transparent 70%);
+    background-repeat: no-repeat;
     color: var(--text-primary);
     min-height: 100vh;
     overflow-x: hidden;
     position: relative;
 }
 
-.cyber-grid-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    background-size: 54px 54px;
-    background-image: 
-        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-    pointer-events: none;
-    z-index: 0;
-    mask-image: radial-gradient(ellipse 80% 65% at 50% 20%, #000 60%, transparent 100%);
-    -webkit-mask-image: radial-gradient(ellipse 80% 65% at 50% 20%, #000 60%, transparent 100%);
-}
-
-/* Ambient Floating Aurora Orbs */
-.aurora-orb-1 {
-    position: fixed;
-    top: -15%;
-    right: 10%;
-    width: 550px;
-    height: 550px;
-    background: radial-gradient(circle, var(--border-glow) 0%, var(--bg-glass-card) 45%, transparent 70%);
-    border-radius: 50%;
-    filter: blur(60px);
-    pointer-events: none;
-    z-index: 0;
-    animation: auroraFloat1 18s ease-in-out infinite alternate;
-}
-
+.cyber-grid-overlay,
+.aurora-orb-1,
 .aurora-orb-2 {
-    position: fixed;
-    bottom: -10%;
-    left: 5%;
-    width: 600px;
-    height: 600px;
-    background: radial-gradient(circle, var(--brand-ruby) 0%, var(--bg-glass-card) 50%, transparent 70%);
-    border-radius: 50%;
-    filter: blur(80px);
-    pointer-events: none;
-    z-index: 0;
-    animation: auroraFloat2 22s ease-in-out infinite alternate;
+    display: none !important;
+    animation: none !important;
 }
 
-@keyframes auroraFloat1 {
-    0% { transform: translate(0, 0) scale(1); }
-    50% { transform: translate(-80px, 60px) scale(1.15); }
-    100% { transform: translate(60px, -40px) scale(0.95); }
-}
-
-@keyframes auroraFloat2 {
-    0% { transform: translate(0, 0) scale(1); }
-    50% { transform: translate(90px, -70px) scale(1.2); }
-    100% { transform: translate(-50px, 40px) scale(0.9); }
-}
-
-/* Cyber Border Beam (Laser perimeter) */
+/* Cyber Border Beam (Clean Static Accent) */
 .border-beam-card {
     position: relative;
     overflow: hidden;
@@ -348,24 +302,12 @@ body {
 .border-beam-card::after {
     content: '';
     position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: conic-gradient(from 0deg, transparent 0deg, transparent 270deg, var(--brand-scarlet) 330deg, var(--brand-sky) 360deg);
-    animation: rotateBeam 6s linear infinite;
+    inset: 0;
+    border-radius: inherit;
     pointer-events: none;
     z-index: 1;
+    border: 1px solid var(--border-highlight);
     opacity: 0.7;
-    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    padding: 1.5px;
-}
-
-@keyframes rotateBeam {
-    100% { transform: rotate(360deg); }
 }
 
 /* Smooth Tab Transitions */
@@ -410,15 +352,7 @@ body {
 }
 
 .noise-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    opacity: 0.02;
-    pointer-events: none;
-    z-index: 1;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+    display: none !important;
 }
 
 code, pre, .mono {
@@ -678,16 +612,16 @@ code, pre, .mono {
     left: 0;
     right: 0;
     height: 76px;
-    background: rgba(14, 5, 11, 0.62) !important;
-    backdrop-filter: blur(35px) saturate(190%) !important;
-    -webkit-backdrop-filter: blur(35px) saturate(190%) !important;
+    background: rgba(10, 12, 22, 0.88) !important;
+    backdrop-filter: blur(10px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 40px;
     z-index: 9990;
-    box-shadow: 0 6px 30px rgba(0, 0, 0, 0.65) !important;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5) !important;
 }
 
 /* ==================== HERO SECTION ==================== */
@@ -850,9 +784,9 @@ code, pre, .mono {
     width: 260px !important;
     min-width: 260px !important;
     max-width: 260px !important;
-    background: rgba(12, 3, 8, 0.94) !important;
-    backdrop-filter: blur(25px) !important;
-    -webkit-backdrop-filter: blur(25px) !important;
+    background: rgba(12, 3, 8, 0.96) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
     display: flex !important;
     flex-direction: column !important;
@@ -1289,9 +1223,9 @@ html, body {
     min-width: 250px !important;
     max-width: 250px !important;
     flex-shrink: 0 !important;
-    background: rgba(12, 3, 8, 0.88) !important;
-    backdrop-filter: blur(25px) !important;
-    -webkit-backdrop-filter: blur(25px) !important;
+    background: rgba(12, 3, 8, 0.96) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-right: 1px solid rgba(255, 255, 255, 0.06) !important;
     display: flex !important;
     flex-direction: column !important;
@@ -1324,9 +1258,9 @@ html, body {
     min-height: 66px !important;
     width: 100% !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
-    background: rgba(10, 2, 6, 0.82) !important;
-    backdrop-filter: blur(25px) !important;
-    -webkit-backdrop-filter: blur(25px) !important;
+    background: rgba(10, 2, 6, 0.94) !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
@@ -1533,8 +1467,8 @@ html, body {
     background: var(--bg-surface);
     border: 1px solid var(--border-glass);
     border-radius: var(--radius-lg);
-    backdrop-filter: blur(20px);
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    backdrop-filter: none;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
 }
 
@@ -1706,15 +1640,15 @@ html, body {
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: radial-gradient(circle at 50% 30%, var(--bg-surface), var(--bg-main) 75%);
-    backdrop-filter: blur(28px) saturate(190%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    background: rgba(2, 6, 23, 0.78);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     display: none;
     align-items: center;
     justify-content: center;
     z-index: 2000;
     padding: 20px;
-    transition: all 0.3s ease;
+    transition: opacity 0.2s ease;
 }
 
 .modal-overlay.active {
@@ -1722,17 +1656,17 @@ html, body {
 }
 
 .modal-box {
-    background: linear-gradient(135deg, rgba(28, 8, 18, 0.72) 0%, rgba(14, 4, 10, 0.82) 50%, rgba(20, 6, 15, 0.75) 100%);
+    background: linear-gradient(145deg, rgba(20, 12, 24, 0.96) 0%, rgba(10, 8, 16, 0.98) 100%);
     border: 1px solid var(--border-glow);
     border-radius: 24px;
     width: 100%;
     max-width: 530px;
-    backdrop-filter: blur(35px) saturate(200%);
-    -webkit-backdrop-filter: blur(35px) saturate(200%);
-    box-shadow: 0 30px 100px -10px rgba(0, 0, 0, 0.95), var(--shadow-glow), inset 0 1px 2px rgba(255, 255, 255, 0.3), inset 0 -1px 2px rgba(0, 0, 0, 0.6);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85), var(--shadow-glow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     position: relative;
     overflow: hidden;
-    animation: cyberGlassModalPop 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: cyberGlassModalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     transform-origin: center center;
 }
 
@@ -2139,13 +2073,7 @@ select.form-control option {
 }
 
 #bg-particles {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    pointer-events: none;
-    z-index: 1;
+    display: none !important;
 }
 
 /* Locked Feature Paywall */
@@ -2226,44 +2154,21 @@ select.form-control option {
    ADVANCED LUXURY LANDING PAGE ANIMATIONS & INTERACTION SYSTEM
    ========================================================================== */
 
-/* 1. Aurora Background Fluid Orbs */
+/* 1. Subtle Static Hero Ambient Glow (Zero Blur Filter / Zero Lag) */
 .hero-aurora-glow-1 {
     position: absolute;
-    top: 5%;
+    top: 2%;
     left: 50%;
     transform: translateX(-50%);
-    width: 600px;
-    height: 350px;
-    background: radial-gradient(circle, var(--bg-glass-card-hover) 0%, var(--bg-glass-card) 50%, transparent 75%);
-    filter: blur(100px);
+    width: 720px;
+    height: 360px;
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--brand-scarlet) 12%, transparent) 0%, transparent 70%);
     pointer-events: none;
     z-index: 1;
-    animation: auroraFloat 10s ease-in-out infinite alternate;
 }
 
 .hero-aurora-glow-2 {
-    position: absolute;
-    top: 25%;
-    left: 20%;
-    width: 450px;
-    height: 450px;
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, transparent 75%);
-    filter: blur(120px);
-    pointer-events: none;
-    z-index: 1;
-    animation: auroraDrift 14s ease-in-out infinite alternate;
-}
-
-@keyframes auroraFloat {
-    0% { transform: translate(-50%, 0) scale(1); }
-    50% { transform: translate(-45%, 30px) scale(1.12); }
-    100% { transform: translate(-55%, -20px) scale(0.95); }
-}
-
-@keyframes auroraDrift {
-    0% { transform: translate(0, 0) scale(1); }
-    50% { transform: translate(50px, 40px) scale(1.15); }
-    100% { transform: translate(-40px, 20px) scale(0.9); }
+    display: none !important;
 }
 
 /* 2. Floating Tech Badges */
@@ -3160,13 +3065,13 @@ select:focus {
 
 /* ==================== ULTRA-LUXURY CONFIRMATION DIALOG MODAL ==================== */
 .confirm-modal-box {
-    background: linear-gradient(145deg, rgba(28, 8, 20, 0.92) 0%, rgba(12, 3, 10, 0.96) 60%, rgba(20, 6, 16, 0.94) 100%) !important;
+    background: linear-gradient(145deg, rgba(22, 10, 22, 0.97) 0%, rgba(10, 6, 14, 0.99) 100%) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     border-radius: 22px !important;
     width: 100% !important;
     max-width: 460px !important;
-    backdrop-filter: blur(35px) saturate(200%) !important;
-    -webkit-backdrop-filter: blur(35px) saturate(200%) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     box-shadow: 0 30px 90px rgba(0, 0, 0, 0.95), var(--shadow-glow), inset 0 1px 1px rgba(255, 255, 255, 0.25) !important;
     position: relative !important;
     overflow: hidden !important;
@@ -3428,8 +3333,8 @@ select:focus {
     padding: 14px;
     z-index: 10060;
     display: none;
-    backdrop-filter: blur(35px);
-    -webkit-backdrop-filter: blur(35px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     animation: topAppDropdownAnim 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 

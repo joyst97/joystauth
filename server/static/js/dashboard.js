@@ -4719,6 +4719,50 @@ function renderCustomClientsTable() {
     }).join("");
 }
 
+function renderAppCheckboxRow(app, checkboxClass, isChecked, accentColor = "#a855f7") {
+    const appName = app.name || "";
+    const version = app.version || "1.0";
+    const searchText = `${appName} v${version}`.toLowerCase();
+    return `
+        <label data-app-name="${escapeHtml(searchText)}" style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: #fff; font-size: 13px;">
+            <input type="checkbox" class="${checkboxClass}" value="${app.id}" ${isChecked ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: ${accentColor};">
+            <span>📱 <strong>${escapeHtml(appName)}</strong> (v${escapeHtml(String(version))})</span>
+        </label>
+    `;
+}
+
+function filterAppsCheckboxContainer(searchInputId, containerId) {
+    const input = document.getElementById(searchInputId);
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    const query = (input?.value || "").trim().toLowerCase();
+    const items = container.querySelectorAll("label[data-app-name]");
+    if (items.length === 0) return;
+
+    let visibleCount = 0;
+    items.forEach(item => {
+        const nameAttr = item.getAttribute("data-app-name") || item.textContent.toLowerCase();
+        const matches = !query || nameAttr.includes(query);
+        item.style.display = matches ? "flex" : "none";
+        if (matches) visibleCount++;
+    });
+
+    let emptyEl = container.querySelector(".apps-search-empty");
+    if (visibleCount === 0) {
+        if (!emptyEl) {
+            emptyEl = document.createElement("div");
+            emptyEl.className = "apps-search-empty";
+            emptyEl.style.cssText = "color: var(--text-muted); font-size: 12px; padding: 6px 2px;";
+            emptyEl.textContent = "No matching applications found.";
+            container.appendChild(emptyEl);
+        }
+        emptyEl.style.display = "block";
+    } else if (emptyEl) {
+        emptyEl.style.display = "none";
+    }
+}
+
 async function openCreateCustomClientModal() {
     if (!appsList || appsList.length === 0) {
         if (typeof loadApps === 'function') {
@@ -4728,17 +4772,17 @@ async function openCreateCustomClientModal() {
     const availableApps = (typeof appsList !== 'undefined' && appsList && appsList.length > 0) ? appsList : (window.appsList || []);
     const activeAppId = typeof currentAppId !== 'undefined' ? currentAppId : (window.currentAppId || null);
 
+    const searchIn = document.getElementById("cc-create-apps-search");
+    if (searchIn) searchIn.value = "";
+
     const container = document.getElementById("cc-create-apps-container");
     if (container) {
         if (!availableApps || availableApps.length === 0) {
             container.innerHTML = `<span style="color: var(--text-muted); font-size: 12px;">No applications available in workspace. Create an app first.</span>`;
         } else {
-            container.innerHTML = availableApps.map((a, idx) => `
-                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: #fff; font-size: 13px;">
-                    <input type="checkbox" class="cc-create-app-cb" value="${a.id}" ${idx === 0 || String(a.id) === String(activeAppId) ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: #a855f7;">
-                    <span>📱 <strong>${escapeHtml(a.name)}</strong> (v${a.version || '1.0'})</span>
-                </label>
-            `).join("");
+            container.innerHTML = availableApps.map((a, idx) =>
+                renderAppCheckboxRow(a, "cc-create-app-cb", idx === 0 || String(a.id) === String(activeAppId), "#a855f7")
+            ).join("");
         }
     }
     const userIn = document.getElementById("cc-create-username");
@@ -4869,6 +4913,9 @@ async function openEditCustomClientModal(clientId) {
     if (notesInput) notesInput.value = client.notes || "";
 
     const assignedIds = (client.allowed_apps || "").split(",").map(x => x.trim());
+    const searchIn = document.getElementById("cc-edit-apps-search");
+    if (searchIn) searchIn.value = "";
+
     const container = document.getElementById("cc-edit-apps-container");
     const availableApps = (typeof appsList !== 'undefined' && appsList && appsList.length > 0) ? appsList : (window.appsList || []);
 
@@ -4878,12 +4925,7 @@ async function openEditCustomClientModal(clientId) {
         } else {
             container.innerHTML = availableApps.map(a => {
                 const isChecked = assignedIds.includes(String(a.id)) || assignedIds.includes(a.name) || assignedIds.includes("all");
-                return `
-                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: #fff; font-size: 13px;">
-                        <input type="checkbox" class="cc-edit-app-cb" value="${a.id}" ${isChecked ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: #a855f7;">
-                        <span>📱 <strong>${escapeHtml(a.name)}</strong> (v${a.version || '1.0'})</span>
-                    </label>
-                `;
+                return renderAppCheckboxRow(a, "cc-edit-app-cb", isChecked, "#a855f7");
             }).join("");
         }
     }
@@ -4963,6 +5005,8 @@ function openManageResellerAppsModal(resellerId, username, allowedApps) {
 
     const assignedIds = (allowedApps || "").split(",").map(x => x.trim());
     const isAll = (allowedApps === "all" || !allowedApps);
+    const searchIn = document.getElementById("reseller-apps-search");
+    if (searchIn) searchIn.value = "";
     const container = document.getElementById("reseller-apps-checkbox-container");
 
     if (container) {
@@ -4976,12 +5020,7 @@ function openManageResellerAppsModal(resellerId, username, allowedApps) {
                 </label>
             ` + appsList.map(a => {
                 const isChecked = isAll || assignedIds.includes(String(a.id)) || assignedIds.includes(a.name);
-                return `
-                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; color: #fff; font-size: 13px;">
-                        <input type="checkbox" class="reseller-app-cb-single" value="${a.id}" ${isChecked ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: var(--brand-scarlet);">
-                        <span>📱 <strong>${escapeHtml(a.name)}</strong> (v${a.version || '1.0'})</span>
-                    </label>
-                `;
+                return renderAppCheckboxRow(a, "reseller-app-cb-single", isChecked, "var(--brand-scarlet)");
             }).join("");
         }
     }
@@ -5073,6 +5112,7 @@ async function convertCustomClientToReseller(clientId, username) {
 
 
 // Global Window Function Bindings for Custom Clients & Modals
+window.filterAppsCheckboxContainer = typeof filterAppsCheckboxContainer !== 'undefined' ? filterAppsCheckboxContainer : () => {};
 window.openCreateCustomClientModal = typeof openCreateCustomClientModal !== 'undefined' ? openCreateCustomClientModal : () => {};
 window.submitCreateCustomClient = typeof submitCreateCustomClient !== 'undefined' ? submitCreateCustomClient : () => {};
 window.openEditCustomClientModal = typeof openEditCustomClientModal !== 'undefined' ? openEditCustomClientModal : () => {};

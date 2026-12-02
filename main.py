@@ -205,51 +205,185 @@ def parse_api_response(res):
     except Exception:
         return {"success": False, "detail": res.text.strip() or f"HTTP Error {res.status_code}"}
 
-def fetch_developer_apps(discord_id: str, discord_username: str):
+def fetch_developer_apps(
+    discord_id: str,
+    discord_username: str,
+    guild_id: Optional[Union[str, int]] = None,
+    guild_owner_id: Optional[Union[str, int]] = None,
+    is_staff: bool = False
+):
     try:
-        res = requests.post(f"{API_URL}/api/v1/admin/bot/apps", json={
+        payload = {
             "discord_id": str(discord_id),
-            "discord_username": str(discord_username)
-        }, timeout=15)
+            "discord_username": str(discord_username),
+            "is_staff": bool(is_staff)
+        }
+        if guild_id:
+            payload["guild_id"] = str(guild_id)
+        if guild_owner_id:
+            payload["guild_owner_id"] = str(guild_owner_id)
+        res = requests.post(f"{API_URL}/api/v1/admin/bot/apps", json=payload, timeout=15)
         data = parse_api_response(res)
-        if res.status_code == 200:
+        if res.status_code == 200 and data.get("success"):
             return data.get("apps", [])
     except Exception:
         pass
     return []
 
-# ==================== HIGH-TECH STYLED DROPDOWN VIEWS ====================
+def fetch_apps_for_interaction(interaction: discord.Interaction, effective_dev_id: str):
+    guild_owner_id = interaction.guild.owner_id if interaction.guild else None
+    is_staff = check_staff_or_owner_permission(interaction)
+    return fetch_developer_apps(
+        effective_dev_id,
+        str(interaction.user.name),
+        interaction.guild_id,
+        guild_owner_id=guild_owner_id,
+        is_staff=is_staff
+    )
 
-class GenKeyAppSelectView(discord.ui.View):
+# ==================== HIGH-TECH STYLED PAGINATED DROPDOWN VIEWS ====================
+
+class AppsListView(discord.ui.View):
+    def __init__(self, apps: list, developer_name: str, per_page: int = 10):
+        super().__init__(timeout=120)
+        self.apps = apps
+        self.developer_name = developer_name
+        self.per_page = per_page
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + per_page - 1) // per_page)
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        self.clear_items()
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0))
+            page_btn = discord.ui.Button(label=f"Page {self.page + 1}/{self.total_pages} ({len(self.apps)} Apps)", style=discord.ButtonStyle.primary, disabled=True)
+            next_btn = discord.ui.Button(label="Next ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1))
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._sync_buttons()
+                await interaction.response.edit_message(embed=self.build_embed(interaction), view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._sync_buttons()
+                await interaction.response.edit_message(embed=self.build_embed(interaction), view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
+    def build_embed(self, interaction: discord.Interaction) -> discord.Embed:
+        start = self.page * self.per_page
+        chunk = self.apps[start:start + self.per_page]
+        lines = []
+        for idx, a in enumerate(chunk, start=start + 1):
+            st = a.get("status", "enabled")
+            c_st = a.get("custom_status") or ("MAINTENANCE" if st in ("maintenance", "paused") else "ONLINE")
+            st_icon = EMOJI["alert"] if st in ("maintenance", "paused", "disabled") else EMOJI["tick"]
+            lines.append(f"`{idx}.` {st_icon} **`{a['name']}`** — ID `#{a['id']}` • `v{a.get('version', '1.0')}` • `{c_st}`")
+
+        showing_text = f"Showing {start + 1}-{start + len(chunk)} of {len(self.apps)}" if chunk else "Showing 0 of 0"
+        embed = discord.Embed(
+            title=f"{EMOJI['bot']}  AUTH APPLICATIONS ({len(self.apps)} Total)",
+            description=(
+                f"**Workspace:** `@{self.developer_name}`\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                + ("\n".join(lines) if lines else "> No applications found.") +
+                f"\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"{EMOJI['dot']} *Page {self.page + 1} of {self.total_pages} • {showing_text}*"
+            ),
+            color=COLOR_INFO
+        )
+        embed.set_footer(text="Joyst Auth • All Applications Directory", icon_url=interaction.user.display_avatar.url)
+        return embed
+
+
+class PaginatedAppSelectBase(discord.ui.View):
+    PAGE_SIZE = 25
+
+    def __init__(self, apps: list, placeholder: str, emoji: discord.PartialEmoji, description_fmt=None, timeout: int = 90):
+        super().__init__(timeout=timeout)
+        self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
+        self._placeholder = placeholder
+        self._emoji = emoji
+        self._description_fmt = description_fmt or (lambda a: f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node")
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._render_items()
+
+    def _render_items(self):
+        self.clear_items()
+        start = self.page * self.PAGE_SIZE
+        page_apps = self.apps[start:start + self.PAGE_SIZE]
+        options = [
+            discord.SelectOption(
+                label=(a.get("name") or f"App #{a['id']}")[:100],
+                description=self._description_fmt(a)[:100],
+                emoji=self._emoji,
+                value=str(a["id"])
+            )
+            for a in page_apps
+        ]
+        ph = f"{self._placeholder} (Page {self.page + 1}/{self.total_pages})" if self.total_pages > 1 else self._placeholder
+        select = discord.ui.Select(
+            placeholder=ph[:150],
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0
+        )
+        select.callback = self._on_select
+        self.add_item(select)
+
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=1)
+            page_btn = discord.ui.Button(label=f"Page {self.page + 1}/{self.total_pages} ({len(self.apps)} Apps)", style=discord.ButtonStyle.primary, disabled=True, row=1)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=1)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._render_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._render_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
+    async def _on_select(self, interaction: discord.Interaction):
+        selected_id = interaction.data["values"][0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        selected_app = app_obj.get("name", selected_id)
+        await self.handle_app_selected(interaction, selected_app)
+
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
+        raise NotImplementedError
+
+
+class GenKeyAppSelectView(PaginatedAppSelectBase):
     def __init__(self, days: int, count: int, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.days = days
         self.count = count
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="⚡ Choose Application to Generate Keys...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
 
         embed_loading = discord.Embed(
             title=f"{EMOJI['loading']}  MINTING ENCLAVE LICENSE KEYS...",
@@ -306,37 +440,20 @@ class GenKeyAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
-class AddUserAppSelectView(discord.ui.View):
+class AddUserAppSelectView(PaginatedAppSelectBase):
     def __init__(self, username: str, password: str, days: int, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.username = username
         self.password = password
         self.days = days
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Active Node",
-                emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="👤 Choose Application for Client...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True)
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
 
         embed_loading = discord.Embed(
             title=f"{EMOJI['loading']}  PROVISIONING CLIENT ACCOUNT...",
@@ -390,35 +507,19 @@ class AddUserAppSelectView(discord.ui.View):
             await interaction.edit_original_response(content=f"Error: {e}", embed=None, view=None)
 
 
-class MaintenanceAppSelectView(discord.ui.View):
+class MaintenanceAppSelectView(PaginatedAppSelectBase):
     def __init__(self, effective_dev_id: str, apps: list, guild: discord.Guild, custom_msg: str = ""):
-        super().__init__(timeout=90)
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
         self.custom_msg = custom_msg
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"ID: #{a['id']} • Version: v{a.get('version', '1.0')}",
-                emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="🚨 Choose Application to Toggle Maintenance...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
+            description_fmt=lambda a: f"ID: #{a['id']} • Version: v{a.get('version', '1.0')}"
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
@@ -459,37 +560,21 @@ class MaintenanceAppSelectView(discord.ui.View):
         except Exception as e:
             await interaction.followup.send(f"Error: {e}")
 
-class WarningAppSelectView(discord.ui.View):
+class WarningAppSelectView(PaginatedAppSelectBase):
     def __init__(self, title: str, message: str, warn_type: str, effective_dev_id: str, apps: list, guild: discord.Guild):
-        super().__init__(timeout=90)
         self.title_text = title
         self.message_text = message
         self.warn_type = warn_type
         self.effective_dev_id = effective_dev_id
-        self.apps = apps
         self.guild = guild
-
-        options = [
-            discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"Broadcast Notice to v{a.get('version', '1.0')} Executables",
-                emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
-                value=a["name"]
-            )
-            for a in apps[:25]
-        ]
-
-        select = discord.ui.Select(
+        super().__init__(
+            apps=apps,
             placeholder="📢 Choose Application to Broadcast Notice...",
-            min_values=1,
-            max_values=1,
-            options=options
+            emoji=discord.PartialEmoji(name="22593alert", id=1441088162976895120, animated=True),
+            description_fmt=lambda a: f"Broadcast Notice to v{a.get('version', '1.0')} Executables"
         )
-        select.callback = self.select_callback
-        self.add_item(select)
 
-    async def select_callback(self, interaction: discord.Interaction):
-        selected_app = interaction.data["values"][0]
+    async def handle_app_selected(self, interaction: discord.Interaction, selected_app: str):
         await interaction.response.defer()
 
         try:
@@ -531,49 +616,79 @@ class WarningAppSelectView(discord.ui.View):
             await interaction.followup.send(f"Error: {e}")
 
 class ListKeysDropdownView(discord.ui.View):
+    PAGE_SIZE = 25
+
     def __init__(self, effective_dev_id: str, apps: list, guild: discord.Guild):
         super().__init__(timeout=120)
         self.effective_dev_id = effective_dev_id
         self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
         self.guild = guild
         self.selected_app = apps[0]["name"] if apps else None
         self.selected_status = "unused"
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._build_items()
 
-        # 1. High-Tech App Selector Dropdown
+    def _build_items(self):
+        self.clear_items()
+        start = self.page * self.PAGE_SIZE
+        page_apps = self.apps[start:start + self.PAGE_SIZE]
         app_options = [
             discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online",
-                value=a["name"],
+                label=(a.get("name") or f"App #{a['id']}")[:100],
+                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online"[:100],
+                value=str(a["id"]),
                 emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                default=(i==0)
+                default=(a["name"] == self.selected_app)
             )
-            for i, a in enumerate(apps[:20])
+            for a in page_apps
         ]
-        self.app_select = discord.ui.Select(placeholder="📱 Select Application to Inspect...", options=app_options, row=0)
+        ph = f"📱 Select Application (Page {self.page + 1}/{self.total_pages})..." if self.total_pages > 1 else "📱 Select Application to Inspect..."
+        self.app_select = discord.ui.Select(placeholder=ph, options=app_options, row=0)
         self.app_select.callback = self.app_callback
         self.add_item(self.app_select)
 
-        # 2. High-Tech Status Filter Dropdown
         status_options = [
-            discord.SelectOption(label="Unused Keys Only (Fresh)", description="Keys ready to be redeemed by clients", value="unused", emoji="🟢", default=True),
-            discord.SelectOption(label="Used Keys Only (Redeemed)", description="Keys currently bound to active clients", value="used", emoji="🔴"),
-            discord.SelectOption(label="Complete Vault (All Keys)", description="Show all keys in this application", value="all", emoji="🌐")
+            discord.SelectOption(label="Unused Keys Only (Fresh)", description="Keys ready to be redeemed by clients", value="unused", emoji="🟢", default=(self.selected_status == "unused")),
+            discord.SelectOption(label="Used Keys Only (Redeemed)", description="Keys currently bound to active clients", value="used", emoji="🔴", default=(self.selected_status == "used")),
+            discord.SelectOption(label="Complete Vault (All Keys)", description="Show all keys in this application", value="all", emoji="🌐", default=(self.selected_status == "all"))
         ]
         self.status_select = discord.ui.Select(placeholder="🔍 Filter Vault Status...", options=status_options, row=1)
         self.status_select.callback = self.status_callback
         self.add_item(self.status_select)
 
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=2)
+            page_btn = discord.ui.Button(label=f"Apps {self.page + 1}/{self.total_pages} ({len(self.apps)} Total)", style=discord.ButtonStyle.primary, disabled=True, row=2)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=2)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
     async def app_callback(self, interaction: discord.Interaction):
-        self.selected_app = self.app_select.values[0]
-        for opt in self.app_select.options:
-            opt.default = (opt.value == self.selected_app)
+        selected_id = self.app_select.values[0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        self.selected_app = app_obj.get("name", selected_id)
+        self._build_items()
         await self.render_keys(interaction)
 
     async def status_callback(self, interaction: discord.Interaction):
         self.selected_status = self.status_select.values[0]
-        for opt in self.status_select.options:
-            opt.default = (opt.value == self.selected_status)
+        self._build_items()
         await self.render_keys(interaction)
 
     async def render_keys(self, interaction: discord.Interaction):
@@ -625,31 +740,64 @@ class ListKeysDropdownView(discord.ui.View):
             await interaction.edit_original_response(content=f"Error: {e}", view=self)
 
 class ListUsersDropdownView(discord.ui.View):
+    PAGE_SIZE = 25
+
     def __init__(self, effective_dev_id: str, apps: list, guild: discord.Guild):
         super().__init__(timeout=120)
         self.effective_dev_id = effective_dev_id
         self.apps = apps
+        self.apps_by_id = {str(a["id"]): a for a in apps}
         self.guild = guild
         self.selected_app = apps[0]["name"] if apps else None
+        self.page = 0
+        self.total_pages = max(1, (len(apps) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self._build_items()
 
+    def _build_items(self):
+        self.clear_items()
+        start = self.page * self.PAGE_SIZE
+        page_apps = self.apps[start:start + self.PAGE_SIZE]
         app_options = [
             discord.SelectOption(
-                label=f"{a['name']}",
-                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online",
-                value=a["name"],
+                label=(a.get("name") or f"App #{a['id']}")[:100],
+                description=f"App ID: #{a['id']} • Version: v{a.get('version', '1.0')} • Online"[:100],
+                value=str(a["id"]),
                 emoji=discord.PartialEmoji(name="dev", id=1528079861283946538, animated=True),
-                default=(i==0)
+                default=(a["name"] == self.selected_app)
             )
-            for i, a in enumerate(apps[:20])
+            for a in page_apps
         ]
-        self.app_select = discord.ui.Select(placeholder="📱 Select Application to view clients...", options=app_options, row=0)
+        ph = f"📱 Select Application (Page {self.page + 1}/{self.total_pages})..." if self.total_pages > 1 else "📱 Select Application to view clients..."
+        self.app_select = discord.ui.Select(placeholder=ph, options=app_options, row=0)
         self.app_select.callback = self.app_callback
         self.add_item(self.app_select)
 
+        if self.total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀️ Prev Apps", style=discord.ButtonStyle.secondary, disabled=(self.page <= 0), row=1)
+            page_btn = discord.ui.Button(label=f"Apps {self.page + 1}/{self.total_pages} ({len(self.apps)} Total)", style=discord.ButtonStyle.primary, disabled=True, row=1)
+            next_btn = discord.ui.Button(label="Next Apps ▶️", style=discord.ButtonStyle.secondary, disabled=(self.page >= self.total_pages - 1), row=1)
+
+            async def prev_cb(interaction: discord.Interaction):
+                self.page = max(0, self.page - 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            async def next_cb(interaction: discord.Interaction):
+                self.page = min(self.total_pages - 1, self.page + 1)
+                self._build_items()
+                await interaction.response.edit_message(view=self)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            self.add_item(prev_btn)
+            self.add_item(page_btn)
+            self.add_item(next_btn)
+
     async def app_callback(self, interaction: discord.Interaction):
-        self.selected_app = self.app_select.values[0]
-        for opt in self.app_select.options:
-            opt.default = (opt.value == self.selected_app)
+        selected_id = self.app_select.values[0]
+        app_obj = self.apps_by_id.get(selected_id, {})
+        self.selected_app = app_obj.get("name", selected_id)
+        self._build_items()
         await self.render_users(interaction)
 
     async def render_users(self, interaction: discord.Interaction):
@@ -708,7 +856,7 @@ async def genkey(interaction: discord.Interaction, days: int, count: int):
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(
             f"{EMOJI['alert']} **No linked Developer Account or Apps found!** Run `/link [email_or_username]` first.",
@@ -743,7 +891,7 @@ async def adduser(interaction: discord.Interaction, username: str, password: str
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(
             f"{EMOJI['alert']} **No linked Developer Account or Apps found!** Run `/link [email_or_username]` first.",
@@ -777,7 +925,7 @@ async def listkeys_cmd(interaction: discord.Interaction):
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(
             f"{EMOJI['alert']} **No Apps found!** Run `/link [email_or_username]` first.",
@@ -796,7 +944,7 @@ async def listusers_cmd(interaction: discord.Interaction):
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(
             f"{EMOJI['alert']} **No Apps found!** Run `/link [email_or_username]` first.",
@@ -959,7 +1107,7 @@ async def userinfo(interaction: discord.Interaction, username: str):
     except Exception as e:
         await interaction.followup.send(f"Error: {e}")
 
-# 9. /stats
+# 9. /stats & /apps
 @bot.tree.command(name="stats", description="📊 View live telemetry & stats")
 async def stats(interaction: discord.Interaction):
     effective_dev_id = get_effective_developer_id(interaction)
@@ -967,15 +1115,25 @@ async def stats(interaction: discord.Interaction):
     try:
         res = requests.post(f"{API_URL}/api/v1/admin/bot/stats", json={
             "discord_id": effective_dev_id,
-            "discord_username": str(interaction.user.name)
+            "discord_username": str(interaction.user.name),
+            "guild_id": str(interaction.guild_id) if interaction.guild_id else None,
+            "guild_owner_id": str(interaction.guild.owner_id) if interaction.guild else None,
+            "is_staff": check_staff_or_owner_permission(interaction)
         }, timeout=15)
         data = parse_api_response(res)
         if res.status_code == 200 and data.get("success"):
+            apps_list = data.get("apps_list", []) or []
+            if len(apps_list) > 20:
+                apps_preview = ", ".join(apps_list[:20]) + f" *(+{len(apps_list) - 20} more — run `/apps`)*"
+            else:
+                apps_preview = ", ".join(apps_list) or "None"
+            if len(apps_preview) > 1200:
+                apps_preview = apps_preview[:1150] + "... *(run `/apps` to view all)*"
             embed = discord.Embed(
                 title=f"{EMOJI['loading']}  JOYST AUTH • DEVELOPER TELEMETRY",
                 description=(
                     f"**Overview for `@{data['developer']}`** (`{data['plan']}` Tier {EMOJI['crown']})\n\n"
-                    f"{EMOJI['arrow']} **Apps:** `{data['total_apps']}`\n"
+                    f"{EMOJI['arrow']} **Apps:** `{data['total_apps']}` ({apps_preview})\n"
                     f"{EMOJI['arrow']} **Clients:** `{data['total_users']}`\n"
                     f"{EMOJI['arrow']} **Keys Vault:** `{data['total_keys']}` (Unused: `{data['unused_keys']}` {EMOJI['tick']})\n"
                     f"{EMOJI['arrow']} **Banned Users:** `{data['banned_users']}` {EMOJI['cross']}"
@@ -988,6 +1146,25 @@ async def stats(interaction: discord.Interaction):
             await interaction.followup.send(embed=embed)
     except Exception as e:
         await interaction.followup.send(f"Error: {e}")
+
+@bot.tree.command(name="apps", description="📱 View all Auth Applications linked to your workspace")
+async def apps_cmd(interaction: discord.Interaction):
+    effective_dev_id = get_effective_developer_id(interaction)
+    await interaction.response.defer()
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
+    if not apps:
+        embed = discord.Embed(
+            title=f"{EMOJI['cross']}  NO APPLICATIONS FOUND",
+            description=f"> {EMOJI['alert']} No linked applications found. Run `/link [email_or_username]` first.",
+            color=COLOR_WARNING
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+        return
+    view = AppsListView(apps, str(interaction.user.name))
+    if view.total_pages > 1:
+        await interaction.followup.send(embed=view.build_embed(interaction), view=view)
+    else:
+        await interaction.followup.send(embed=view.build_embed(interaction))
 
 # 10. /link
 @bot.tree.command(name="link", description="🔗 Link this Discord Server to your Joyst Auth Developer Account")
@@ -1369,7 +1546,7 @@ async def maintenance_cmd(interaction: discord.Interaction, custom_message: str 
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(f"{EMOJI['alert']} **No Apps found!** Run `/link [email_or_username]` first.", ephemeral=True)
         return
@@ -1404,7 +1581,7 @@ async def warning_cmd(interaction: discord.Interaction, title: str, message: str
         return
 
     effective_dev_id = get_effective_developer_id(interaction)
-    apps = fetch_developer_apps(effective_dev_id, str(interaction.user.name))
+    apps = fetch_apps_for_interaction(interaction, effective_dev_id)
     if not apps:
         await interaction.response.send_message(f"{EMOJI['alert']} **No Apps found!** Run `/link [email_or_username]` first.", ephemeral=True)
         return

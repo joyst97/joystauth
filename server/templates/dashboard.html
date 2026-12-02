@@ -6,7 +6,7 @@
     <title>JOYST CORPORATION AUTH | Developer Dashboard</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=22.0.0">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_CLEAN_BG">
     <script src="/static/js/theme.js"></script>
     <style>
 /* ==================== CRITICAL INLINE DASHBOARD SIDEBAR STYLES ==================== */
@@ -16,9 +16,9 @@
     width: 260px !important;
     min-width: 260px !important;
     max-width: 260px !important;
-    background: rgba(12, 3, 8, 0.92) !important;
-    backdrop-filter: blur(25px) !important;
-    -webkit-backdrop-filter: blur(25px) !important;
+    background: rgba(12, 3, 8, 0.96) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
     display: flex !important;
     flex-direction: column !important;
@@ -405,13 +405,7 @@
 
 
 
-    <!-- ReactBits Background Layers -->
-    <div class="aurora-orb-1"></div>
-    <div class="aurora-orb-2"></div>
-    <div class="cyber-grid-overlay"></div>
-    <div class="noise-overlay"></div>
-    <canvas id="bg-particles"></canvas>
-
+    <!-- Clean Static Background -->
     <div id="sidebar-mobile-overlay" class="mobile-overlay" onclick="toggleMobileSidebar()"></div>
     <div class="app-container">
         <!-- Modern Sidebar -->
@@ -2363,6 +2357,10 @@
 
                 <div class="form-group">
                     <label>Assign Applications (Select which apps this client can manage):</label>
+                    <div class="search-input-wrap" style="width: 100%; max-width: 100% !important; margin-bottom: 8px;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="cc-create-apps-search" class="search-input" placeholder="Search applications..." oninput="filterAppsCheckboxContainer('cc-create-apps-search', 'cc-create-apps-container')" autocomplete="off">
+                    </div>
                     <div id="cc-create-apps-container" style="display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; background: rgba(0,0,0,0.4); padding: 12px; border-radius: 8px; border: 1px solid var(--border-glass);"></div>
                 </div>
 
@@ -2395,6 +2393,10 @@
 
                 <div class="form-group">
                     <label>Assigned Applications:</label>
+                    <div class="search-input-wrap" style="width: 100%; max-width: 100% !important; margin-bottom: 8px;">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="cc-edit-apps-search" class="search-input" placeholder="Search applications..." oninput="filterAppsCheckboxContainer('cc-edit-apps-search', 'cc-edit-apps-container')" autocomplete="off">
+                    </div>
                     <div id="cc-edit-apps-container" style="display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; background: rgba(0,0,0,0.4); padding: 12px; border-radius: 8px; border: 1px solid var(--border-glass);"></div>
                 </div>
 
@@ -2422,6 +2424,10 @@
                 <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
                     Select which applications this reseller is authorized to sell and generate license keys for:
                 </p>
+                <div class="search-input-wrap" style="width: 100%; max-width: 100% !important; margin-bottom: 8px;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <input type="text" id="reseller-apps-search" class="search-input" placeholder="Search applications..." oninput="filterAppsCheckboxContainer('reseller-apps-search', 'reseller-apps-checkbox-container')" autocomplete="off">
+                </div>
                 <div id="reseller-apps-checkbox-container" style="display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; background: rgba(0,0,0,0.4); padding: 12px; border-radius: 8px; border: 1px solid var(--border-glass);"></div>
             </div>
             <div class="modal-footer">
@@ -2433,10 +2439,10 @@
 
     <div id="toast-container"></div>
 
-    <script src="/static/js/particles.js?v=3.0.0"></script>
+    <script src="/static/js/particles.js?v=20261202_CLEAN_BG"></script>
     <script src="/static/js/reactbits.js?v=3.0.0"></script>
     <!-- Dashboard Controller -->
-    <script src="/static/js/dashboard.js?v=20261202_CC_FIX"></script>
+    <script src="/static/js/dashboard.js?v=20261202_CC_SEARCH"></script>
     <script src="/static/js/shield_defense.js?v=3.0.0"></script>
     <script>
         if (typeof initDashboard === "function") {
