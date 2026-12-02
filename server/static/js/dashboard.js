@@ -508,6 +508,7 @@ function getTableSkeletonHtml(colSpan, title = "Loading Application Records...")
 // Joyst Corporation Developer Dashboard Controller
 let currentAppId = null;
 let appsList = [];
+let customClientsList = window.customClientsList || [];
 let devOwnerId = localStorage.getItem("dev_owner_id") || "Loading...";
 let devUsername = localStorage.getItem("dev_username") || "Developer";
 
@@ -784,6 +785,7 @@ function switchTab(tabId) {
         tiers: "Subscription Tiers & Ranks",
         blacklists: "Blacklists & Security Blocks",
         resellers: "Reseller Sub-Accounts",
+        "custom-clients": "Custom Brand Partners & Clients",
         webhooks: "Discord Bot & Event Logs",
         notifications: "Client In-App Notices",
         logs: "Real-Time Activity Stream",
@@ -4281,7 +4283,7 @@ const allGlobalFunctions = {
     regenerateSecret,
     copyToClipboard,
     copyCurrentSdkSnippet,
-    copyAppToken,
+    copyAppToken: typeof copyAppToken !== "undefined" ? copyAppToken : (t) => copyToClipboard(t || document.getElementById("banner-app-secret")?.textContent || ""),
     redeemPlanKeySubmit: typeof redeemPlanKeySubmit !== "undefined" ? redeemPlanKeySubmit : () => {},
     loadGlobalStats,
     loadLicenses: typeof loadLicenses !== "undefined" ? loadLicenses : () => {},
@@ -4533,7 +4535,7 @@ window.initDashboard = initDashboard;
 
 
 // ==================== 16. CUSTOM CLIENTS / SUB-DEVELOPERS SYSTEM ====================
-let customClientsList = [];
+window.customClientsList = customClientsList;
 
 async function loadCustomClients() {
     const tableBody = document.getElementById("custom-clients-table-body");
