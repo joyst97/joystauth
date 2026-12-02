@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_SLEEK_BLACK">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261202_AUTHLX">
     <script src="/static/js/theme.js"></script>
     <style>
 /* ==================== CRITICAL INLINE DASHBOARD SIDEBAR STYLES ==================== */
@@ -17,10 +17,10 @@
     width: 260px !important;
     min-width: 260px !important;
     max-width: 260px !important;
-    background: #08080c !important;
+    background: rgba(3, 7, 18, 0.94) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    border-right: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border-right: 1px solid rgba(30, 41, 59, 0.7) !important;
     display: flex !important;
     flex-direction: column !important;
     padding: 20px 14px !important;
@@ -30,7 +30,7 @@
     z-index: 100 !important;
     overflow-y: auto !important;
     box-sizing: border-box !important;
-    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.45) !important;
+    box-shadow: none !important;
     flex-shrink: 0 !important;
 }
 
@@ -150,23 +150,15 @@
 }
 
 .nav-item.active {
-    color: #ffffff !important;
-    background: rgba(255, 255, 255, 0.07) !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
-    font-weight: 700 !important;
+    color: var(--brand-rose) !important;
+    background: color-mix(in srgb, var(--brand-primary) 12%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--brand-primary) 38%, transparent) !important;
+    box-shadow: none !important;
+    font-weight: 600 !important;
 }
 
 .nav-item.active::before {
-    content: '' !important;
-    position: absolute !important;
-    left: 0 !important;
-    top: 20% !important;
-    height: 60% !important;
-    width: 3px !important;
-    background: var(--brand-scarlet) !important;
-    border-radius: 0 3px 3px 0 !important;
-    box-shadow: none !important;
+    display: none !important;
 }
 
 .nav-item.active svg {
@@ -280,23 +272,28 @@
             margin-bottom: 24px;
         }
         .quick-action-btn {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
+            background: rgba(15, 23, 42, 0.45);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 8px;
             padding: 8px 16px;
             font-size: 12.5px;
-            font-weight: 700;
-            color: var(--text-secondary);
+            font-weight: 600;
+            color: #e2e8f0;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 8px;
-            transition: 0.2s;
+            box-shadow: none;
+            transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.15s ease;
         }
         .quick-action-btn:hover {
-            color: #fff;
-            background: rgba(99, 102, 241, 0.15);
-            border-color: var(--border-glow);
+            color: #f8fafc;
+            background: rgba(30, 41, 59, 0.72);
+            border-color: color-mix(in srgb, var(--brand-primary) 45%, rgba(148, 163, 184, 0.35));
+            transform: translateY(-1px);
+        }
+        .quick-action-btn:active {
+            transform: scale(0.97);
         }
         .plans-grid {
             display: grid;
@@ -512,7 +509,7 @@
                     <button class="btn btn-secondary btn-sm" onclick="openModal('modal-create-app')" style="font-weight: 800; padding: 8px 16px; font-size: 12.5px;">
                         <span>➕ New App</span>
                     </button>
-                    <button class="btn btn-primary btn-sm" onclick="openModal('modal-generate-keys')" style="font-weight: 800; padding: 8px 18px; font-size: 12.5px; box-shadow: 0 0 25px rgba(255, 42, 95, 0.45);">
+                    <button class="btn btn-primary btn-sm" onclick="openModal('modal-generate-keys')" style="font-weight: 800; padding: 8px 18px; font-size: 12.5px;">
                         <span>⚡ Generate Key</span>
                     </button>
                 </div>
@@ -606,10 +603,10 @@
                     </div>
 
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                        <button class="btn btn-warning btn-sm" onclick="openModal('modal-create-notif')" style="font-weight: 800; background: linear-gradient(135deg, #f59e0b, #d97706); border: none; color: #000;">
+                        <button class="btn btn-warning btn-sm" onclick="openModal('modal-create-notif')" style="font-weight: 800;">
                             <span>⚠️ Send Warning / Notice</span>
                         </button>
-                        <button class="btn btn-danger btn-sm" id="btn-quick-toggle-maintenance" onclick="quickToggleMaintenance()" style="font-weight: 800; box-shadow: var(--shadow-glow);">
+                        <button class="btn btn-danger btn-sm" id="btn-quick-toggle-maintenance" onclick="quickToggleMaintenance()" style="font-weight: 800;">
                             <span>⏸️ Toggle Maintenance Mode</span>
                         </button>
                     </div>
