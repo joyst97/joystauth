@@ -27,7 +27,7 @@ class GoogleAuthRequest(BaseModel):
     picture: Optional[str] = None
 
 @router.get("/google/config")
-async def get_google_config():
+def get_google_config():
     import os
     client_id = os.getenv("GOOGLE_CLIENT_ID", "1029635040070-o00five90cn8ur7fhu4u5jnp8cbcdrla.apps.googleusercontent.com")
     return {
@@ -124,7 +124,7 @@ def get_current_developer(authorization: Optional[str] = Header(None), db: Sessi
     return dev
 
 @router.post("/register")
-async def developer_register(data: DeveloperRegisterRequest, db: Session = Depends(get_db)):
+def developer_register(data: DeveloperRegisterRequest, db: Session = Depends(get_db)):
     username = data.username.strip()
     if len(username) < 3:
         raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
@@ -216,7 +216,7 @@ async def developer_register(data: DeveloperRegisterRequest, db: Session = Depen
     }
 
 @router.post("/login")
-async def developer_login(data: DeveloperLoginRequest, db: Session = Depends(get_db)):
+def developer_login(data: DeveloperLoginRequest, db: Session = Depends(get_db)):
     username = data.username.strip()
     
     # 1. Check Developer Account (Username or Email)
@@ -289,7 +289,7 @@ async def developer_login(data: DeveloperLoginRequest, db: Session = Depends(get
     )
 
 @router.post("/google")
-async def google_auth(data: GoogleAuthRequest, db: Session = Depends(get_db)):
+def google_auth(data: GoogleAuthRequest, db: Session = Depends(get_db)):
     email = data.email.strip() if data.email else None
     name = data.name.strip() if data.name else None
     google_id = data.google_id.strip() if data.google_id else None
@@ -383,7 +383,7 @@ async def google_auth(data: GoogleAuthRequest, db: Session = Depends(get_db)):
     }
 
 @router.get("/google/callback")
-async def google_callback_redirect():
+def google_callback_redirect():
     return HTMLResponse("""
     <!DOCTYPE html>
     <html>
@@ -454,7 +454,7 @@ class DiscordCodeExchangeRequest(BaseModel):
     code: str
 
 @router.get("/discord/login")
-async def discord_oauth_login(request: Request):
+def discord_oauth_login(request: Request):
     """Redirect developer to official Discord OAuth authorization portal using Token/Implicit Flow."""
     import urllib.parse
     from ..config import DISCORD_CLIENT_ID, DISCORD_REDIRECT_URI
@@ -476,7 +476,7 @@ async def discord_oauth_login(request: Request):
     return HTMLResponse(f"<script>window.location.href = '{discord_auth_url}';</script>")
 
 @router.get("/discord/callback")
-async def discord_oauth_callback(request: Request):
+def discord_oauth_callback(request: Request):
     """High-speed client-side profile verification page that bypasses cloud IP rate limits."""
     return HTMLResponse("""<!DOCTYPE html>
 <html>
@@ -641,7 +641,7 @@ async def discord_oauth_callback(request: Request):
 </html>""")
 
 @router.post("/discord/verify-token")
-async def discord_verify_token(data: DiscordVerifyRequest, db: Session = Depends(get_db)):
+def discord_verify_token(data: DiscordVerifyRequest, db: Session = Depends(get_db)):
     """Bulletproof endpoint that creates or logs into Developer workspace from verified Discord profile."""
     discord_id = data.discord_id.strip()
     discord_username = data.username.strip()
@@ -717,7 +717,7 @@ async def discord_verify_token(data: DiscordVerifyRequest, db: Session = Depends
     }
 
 @router.post("/discord/exchange-code")
-async def discord_exchange_code(data: DiscordCodeExchangeRequest, request: Request):
+def discord_exchange_code(data: DiscordCodeExchangeRequest, request: Request):
     """Fallback code exchange with headers and retry."""
     import requests
     from ..config import DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI
@@ -749,7 +749,7 @@ async def discord_exchange_code(data: DiscordCodeExchangeRequest, request: Reque
 
 
 @router.get("/me")
-async def get_me(authorization: Optional[str] = Header(None), dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def get_me(authorization: Optional[str] = Header(None), dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     token = authorization.replace("Bearer ", "").strip() if authorization else ""
     payload = decode_access_token(token) if token else {}
     role = payload.get("role", "developer")
@@ -792,7 +792,7 @@ class UpdateAvatarRequest(BaseModel):
     avatar_url: Optional[str] = ""
 
 @router.post("/avatar")
-async def update_developer_avatar(data: UpdateAvatarRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def update_developer_avatar(data: UpdateAvatarRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     """Update custom avatar URL or clear for default initial letter avatar."""
     new_url = data.avatar_url.strip() if data.avatar_url else ""
     if new_url and not (new_url.startswith("http://") or new_url.startswith("https://")):
@@ -809,7 +809,7 @@ async def update_developer_avatar(data: UpdateAvatarRequest, dev: Developer = De
     }
 
 @router.post("/change-password")
-async def change_password(data: ChangePasswordRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def change_password(data: ChangePasswordRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if len(data.new_password) < 6:
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
 
@@ -833,7 +833,7 @@ class DeleteAccountRequest(BaseModel):
     confirm_text: str
 
 @router.delete("/delete-account")
-async def delete_account(data: DeleteAccountRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_account(data: DeleteAccountRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Custom clients cannot delete developer workspace.")
     """Permanently deletes developer account and all associated applications, keys, and users."""

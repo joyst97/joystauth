@@ -190,7 +190,7 @@ class TestWebhookRequest(BaseModel):
 
 # ==================== 1. APPLICATIONS ====================
 @router.get("/apps")
-async def list_apps(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_apps(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     apps = get_bot_accessible_apps(db, dev)
     app_ids = [app.id for app in apps]
 
@@ -257,7 +257,7 @@ async def list_apps(dev: Developer = Depends(get_current_developer), db: Session
     return {"success": True, "owner_id": dev.owner_id, "apps": result}
 
 @router.post("/apps")
-async def create_app(data: CreateAppRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_app(data: CreateAppRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Custom client accounts cannot create new applications. Please contact your master administrator.")
     app_name = data.name.strip()
@@ -331,7 +331,7 @@ async def create_app(data: CreateAppRequest, dev: Developer = Depends(get_curren
     }}
 
 @router.put("/apps/{app_id}")
-async def update_app(app_id: int, data: UpdateAppRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def update_app(app_id: int, data: UpdateAppRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -419,7 +419,7 @@ async def update_app(app_id: int, data: UpdateAppRequest, dev: Developer = Depen
     return {"success": True, "message": "Application settings updated successfully"}
 
 @router.post("/apps/{app_id}/toggle-maintenance")
-async def toggle_app_maintenance(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def toggle_app_maintenance(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -438,7 +438,7 @@ async def toggle_app_maintenance(app_id: int, dev: Developer = Depends(get_curre
 
 # ==================== IN-APP CLIENT NOTIFICATIONS ====================
 @router.get("/notifications")
-async def list_notifications(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_notifications(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -462,7 +462,7 @@ async def list_notifications(app_id: int, dev: Developer = Depends(get_current_d
     }
 
 @router.post("/notifications")
-async def create_notification(data: CreateNotificationRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_notification(data: CreateNotificationRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -486,7 +486,7 @@ async def create_notification(data: CreateNotificationRequest, dev: Developer = 
     return {"success": True, "message": "Client Notification created successfully!", "notification_id": notif.id}
 
 @router.delete("/notifications/{notif_id}")
-async def delete_notification(notif_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_notification(notif_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     notif = db.query(AppNotification).join(Application).filter(AppNotification.id == notif_id, Application.developer_id == dev.id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found")
@@ -496,7 +496,7 @@ async def delete_notification(notif_id: int, dev: Developer = Depends(get_curren
     return {"success": True, "message": "Notification deleted successfully"}
 
 @router.patch("/notifications/{notif_id}/toggle")
-async def toggle_notification(notif_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def toggle_notification(notif_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     notif = db.query(AppNotification).join(Application).filter(AppNotification.id == notif_id, Application.developer_id == dev.id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found")
@@ -507,7 +507,7 @@ async def toggle_notification(notif_id: int, dev: Developer = Depends(get_curren
     return {"success": True, "message": f"Notification marked as {status_label}", "is_active": notif.is_active}
 
 @router.put("/notifications/{notif_id}")
-async def update_notification(notif_id: int, data: UpdateNotificationRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def update_notification(notif_id: int, data: UpdateNotificationRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     notif = db.query(AppNotification).join(Application).filter(AppNotification.id == notif_id, Application.developer_id == dev.id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found")
@@ -527,7 +527,7 @@ async def update_notification(notif_id: int, data: UpdateNotificationRequest, de
     return {"success": True, "message": "Broadcast notice updated successfully!"}
 
 @router.post("/apps/{app_id}/regenerate-secret")
-async def regenerate_app_secret(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def regenerate_app_secret(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -536,7 +536,7 @@ async def regenerate_app_secret(app_id: int, dev: Developer = Depends(get_curren
     return {"success": True, "message": "App Secret regenerated successfully", "new_secret": app.secret}
 
 @router.delete("/apps/{app_id}")
-async def delete_app(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_app(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     from .auth_api import is_master_admin_account
     is_admin = is_master_admin_account(dev)
 
@@ -605,7 +605,7 @@ async def delete_app(app_id: int, dev: Developer = Depends(get_current_developer
 
 # ==================== 2. LICENSES ====================
 @router.get("/licenses")
-async def list_licenses(
+def list_licenses(
     app_id: int,
     status: Optional[str] = None,
     search: Optional[str] = None,
@@ -685,7 +685,7 @@ async def list_licenses(
     return {"success": True, "licenses": results}
 
 @router.post("/licenses")
-async def generate_licenses(
+def generate_licenses(
     data: CreateLicenseRequest,
     authorization: Optional[str] = Header(None),
     dev: Developer = Depends(get_current_developer),
@@ -754,7 +754,7 @@ async def generate_licenses(
     }
 
 @router.delete("/licenses/{license_id}")
-async def delete_license(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_license(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     lic = db.query(License).join(Application).filter(
         License.id == license_id,
         Application.developer_id == dev.id
@@ -766,7 +766,7 @@ async def delete_license(license_id: int, dev: Developer = Depends(get_current_d
     return {"success": True, "message": "License deleted successfully"}
 
 @router.post("/licenses/bulk-delete")
-async def bulk_delete_licenses(app_id: int, delete_type: str, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def bulk_delete_licenses(app_id: int, delete_type: str, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -784,7 +784,7 @@ async def bulk_delete_licenses(app_id: int, delete_type: str, dev: Developer = D
     return {"success": True, "message": f"Deleted {deleted} license(s)"}
 
 @router.post("/licenses/{license_id}/toggle-pause")
-async def toggle_license_pause(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def toggle_license_pause(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     lic = db.query(License).join(Application).filter(
         License.id == license_id,
         Application.developer_id == dev.id
@@ -801,7 +801,7 @@ async def toggle_license_pause(license_id: int, dev: Developer = Depends(get_cur
     return {"success": True, "message": f"License status updated to {lic.status}", "new_status": lic.status}
 
 @router.post("/licenses/{license_id}/reset-hwid")
-async def reset_license_hwid(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def reset_license_hwid(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     lic = db.query(License).join(Application).filter(
         License.id == license_id,
         Application.developer_id == dev.id
@@ -825,7 +825,7 @@ async def reset_license_hwid(license_id: int, dev: Developer = Depends(get_curre
     return {"success": True, "message": f"HWID for key '{lic.license_key}' reset."}
 
 @router.post("/licenses/{license_id}/toggle-hwid-lock")
-async def toggle_license_hwid_lock(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def toggle_license_hwid_lock(license_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     lic = db.query(License).join(Application).filter(
         License.id == license_id,
         Application.developer_id == dev.id
@@ -851,7 +851,7 @@ async def toggle_license_hwid_lock(license_id: int, dev: Developer = Depends(get
 
 # ==================== 3. USERS & HWID ====================
 @router.get("/users")
-async def list_users(
+def list_users(
     app_id: int,
     search: Optional[str] = None,
     dev: Developer = Depends(get_current_developer),
@@ -905,7 +905,7 @@ async def list_users(
     return {"success": True, "users": result}
 
 @router.post("/users/manual-create")
-async def create_user_manual(data: CreateUserManualRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_user_manual(data: CreateUserManualRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -971,7 +971,7 @@ async def create_user_manual(data: CreateUserManualRequest, dev: Developer = Dep
     }
 
 @router.post("/users/{user_id}/reset-hwid")
-async def reset_user_hwid(user_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def reset_user_hwid(user_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     user = db.query(User).join(Application).filter(
         User.id == user_id,
         Application.developer_id == dev.id
@@ -985,7 +985,7 @@ async def reset_user_hwid(user_id: int, dev: Developer = Depends(get_current_dev
     return {"success": True, "message": f"HWID for user '{user.username}' reset successfully."}
 
 @router.post("/users/{user_id}/toggle-hwid-lock")
-async def toggle_user_hwid_lock(user_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def toggle_user_hwid_lock(user_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     user = db.query(User).join(Application).filter(
         User.id == user_id,
         Application.developer_id == dev.id
@@ -1002,7 +1002,7 @@ async def toggle_user_hwid_lock(user_id: int, dev: Developer = Depends(get_curre
 
 
 @router.post("/users/{user_id}/toggle-ban")
-async def toggle_ban_user(user_id: int, data: Optional[BanUserRequest] = None, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def toggle_ban_user(user_id: int, data: Optional[BanUserRequest] = None, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     user = db.query(User).join(Application).filter(
         User.id == user_id,
         Application.developer_id == dev.id
@@ -1022,7 +1022,7 @@ async def toggle_ban_user(user_id: int, data: Optional[BanUserRequest] = None, d
     return {"success": True, "message": f"User '{user.username}' is now {'banned' if user.is_banned else 'active'}", "is_banned": user.is_banned}
 
 @router.post("/users/{user_id}/extend")
-async def extend_user_subscription(user_id: int, data: ExtendUserRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def extend_user_subscription(user_id: int, data: ExtendUserRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     user = db.query(User).join(Application).filter(
         User.id == user_id,
         Application.developer_id == dev.id
@@ -1041,7 +1041,7 @@ async def extend_user_subscription(user_id: int, data: ExtendUserRequest, dev: D
     return {"success": True, "message": f"Extended '{user.username}' by {data.days} days", "new_expiry": user.expires_at.isoformat()}
 
 @router.delete("/users/{user_id}")
-async def delete_user(user_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_user(user_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     user = db.query(User).join(Application).filter(
         User.id == user_id,
         Application.developer_id == dev.id
@@ -1053,7 +1053,7 @@ async def delete_user(user_id: int, dev: Developer = Depends(get_current_develop
     return {"success": True, "message": "User deleted successfully"}
 
 @router.post("/users/bulk-delete")
-async def bulk_delete_users(data: BulkDeleteUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def bulk_delete_users(data: BulkDeleteUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     users = db.query(User).join(Application).filter(
         User.id.in_(data.user_ids),
         Application.developer_id == dev.id
@@ -1065,7 +1065,7 @@ async def bulk_delete_users(data: BulkDeleteUsersRequest, dev: Developer = Depen
     return {"success": True, "message": f"Successfully deleted {count} user(s)."}
 
 @router.post("/users/purge-expired")
-async def purge_expired_users(data: PurgeExpiredUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def purge_expired_users(data: PurgeExpiredUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1086,7 +1086,7 @@ async def purge_expired_users(data: PurgeExpiredUsersRequest, dev: Developer = D
     return {"success": True, "message": f"Purged {count} expired user account(s)."}
 
 @router.post("/users/reset-all-hwid")
-async def reset_all_hwid(data: ResetAllHwidRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def reset_all_hwid(data: ResetAllHwidRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1101,7 +1101,7 @@ async def reset_all_hwid(data: ResetAllHwidRequest, dev: Developer = Depends(get
     return {"success": True, "message": f"Reset HWID lock for {count} user(s) in {app.name}."}
 
 @router.post("/users/bulk-extend")
-async def bulk_extend_users(data: BulkExtendUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def bulk_extend_users(data: BulkExtendUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1124,7 +1124,7 @@ async def bulk_extend_users(data: BulkExtendUsersRequest, dev: Developer = Depen
     return {"success": True, "message": f"Extended subscription by {data.days} days for {count} user(s)."}
 
 @router.post("/users/bulk-ban")
-async def bulk_ban_users(data: BulkBanUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def bulk_ban_users(data: BulkBanUsersRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     users = db.query(User).join(Application).filter(
         User.id.in_(data.user_ids),
         Application.developer_id == dev.id
@@ -1138,7 +1138,7 @@ async def bulk_ban_users(data: BulkBanUsersRequest, dev: Developer = Depends(get
 
 # ==================== 4. SUBSCRIPTION TIERS & RANKS ====================
 @router.get("/tiers")
-async def list_tiers(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_tiers(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         return {"success": True, "tiers": []}
@@ -1149,7 +1149,7 @@ async def list_tiers(app_id: int, dev: Developer = Depends(get_current_developer
     ]}
 
 @router.post("/tiers")
-async def create_tier(data: CreateTierRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_tier(data: CreateTierRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1165,7 +1165,7 @@ async def create_tier(data: CreateTierRequest, dev: Developer = Depends(get_curr
     return {"success": True, "message": f"Subscription Tier '{tier.name}' created"}
 
 @router.delete("/tiers/{tier_id}")
-async def delete_tier(tier_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_tier(tier_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     tier = db.query(SubscriptionTier).join(Application).filter(
         SubscriptionTier.id == tier_id,
         Application.developer_id == dev.id
@@ -1178,7 +1178,7 @@ async def delete_tier(tier_id: int, dev: Developer = Depends(get_current_develop
 
 # ==================== 5. CLOUD VARIABLES ====================
 @router.get("/variables")
-async def list_variables(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_variables(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         return {"success": True, "variables": []}
@@ -1200,7 +1200,7 @@ async def list_variables(app_id: int, dev: Developer = Depends(get_current_devel
     }
 
 @router.post("/variables")
-async def create_variable(data: CreateVariableRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_variable(data: CreateVariableRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1223,7 +1223,7 @@ async def create_variable(data: CreateVariableRequest, dev: Developer = Depends(
     return {"success": True, "message": "Variable created successfully"}
 
 @router.delete("/variables/{var_id}")
-async def delete_variable(var_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_variable(var_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     var_obj = db.query(AppVariable).join(Application).filter(
         AppVariable.id == var_id,
         Application.developer_id == dev.id
@@ -1236,7 +1236,7 @@ async def delete_variable(var_id: int, dev: Developer = Depends(get_current_deve
 
 # ==================== 6. FILES & LOADER CDN ====================
 @router.get("/files")
-async def list_files(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_files(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         return {"success": True, "files": []}
@@ -1247,7 +1247,7 @@ async def list_files(app_id: int, dev: Developer = Depends(get_current_developer
     ]}
 
 @router.post("/files")
-async def create_file(data: CreateFileRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_file(data: CreateFileRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1265,7 +1265,7 @@ async def create_file(data: CreateFileRequest, dev: Developer = Depends(get_curr
     return {"success": True, "message": f"File '{app_file.file_name}' added to CDN"}
 
 @router.delete("/files/{file_id}")
-async def delete_file(file_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_file(file_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app_file = db.query(AppFile).join(Application).filter(
         AppFile.id == file_id,
         Application.developer_id == dev.id
@@ -1278,7 +1278,7 @@ async def delete_file(file_id: int, dev: Developer = Depends(get_current_develop
 
 # ==================== 7. BLACKLISTS (IP / HWID) ====================
 @router.get("/blacklists")
-async def list_blacklists(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_blacklists(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         return {"success": True, "blacklists": []}
@@ -1289,7 +1289,7 @@ async def list_blacklists(app_id: int, dev: Developer = Depends(get_current_deve
     ]}
 
 @router.post("/blacklists")
-async def create_blacklist(data: CreateBlacklistRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_blacklist(data: CreateBlacklistRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1305,7 +1305,7 @@ async def create_blacklist(data: CreateBlacklistRequest, dev: Developer = Depend
     return {"success": True, "message": f"{data.type.upper()} added to blacklist"}
 
 @router.delete("/blacklists/{bl_id}")
-async def delete_blacklist(bl_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_blacklist(bl_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     bl = db.query(Blacklist).join(Application).filter(
         Blacklist.id == bl_id,
         Application.developer_id == dev.id
@@ -1318,7 +1318,7 @@ async def delete_blacklist(bl_id: int, dev: Developer = Depends(get_current_deve
 
 # ==================== 8. RESELLERS ====================
 @router.get("/resellers")
-async def list_resellers(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_resellers(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     query = db.query(Reseller).filter(Reseller.developer_id == dev.id)
     is_cc = getattr(dev, "is_custom_client", False)
     
@@ -1361,7 +1361,7 @@ async def list_resellers(dev: Developer = Depends(get_current_developer), db: Se
     return {"success": True, "resellers": results}
 
 @router.post("/resellers")
-async def create_reseller(data: CreateResellerRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_reseller(data: CreateResellerRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     existing = db.query(Reseller).filter(Reseller.developer_id == dev.id, func.lower(Reseller.username) == data.username.strip().lower()).first()
     if existing:
         raise HTTPException(status_code=400, detail="Reseller username already exists")
@@ -1381,7 +1381,7 @@ async def create_reseller(data: CreateResellerRequest, dev: Developer = Depends(
     return {"success": True, "message": f"Reseller '{reseller.username}' created with {reseller.balance} credits"}
 
 @router.patch("/resellers/{reseller_id}/credits")
-async def update_reseller_credits(reseller_id: int, data: UpdateResellerCreditsRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def update_reseller_credits(reseller_id: int, data: UpdateResellerCreditsRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     reseller = db.query(Reseller).filter(Reseller.id == reseller_id, Reseller.developer_id == dev.id).first()
     if not reseller:
         raise HTTPException(status_code=404, detail="Reseller not found")
@@ -1397,7 +1397,7 @@ async def update_reseller_credits(reseller_id: int, data: UpdateResellerCreditsR
     return {"success": True, "message": f"Updated '{reseller.username}' balance to {reseller.balance} credits", "new_balance": reseller.balance}
 
 @router.patch("/resellers/{reseller_id}/password")
-async def reset_reseller_password(reseller_id: int, data: ResetResellerPasswordRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def reset_reseller_password(reseller_id: int, data: ResetResellerPasswordRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     reseller = db.query(Reseller).filter(Reseller.id == reseller_id, Reseller.developer_id == dev.id).first()
     if not reseller:
         raise HTTPException(status_code=404, detail="Reseller not found")
@@ -1409,7 +1409,7 @@ async def reset_reseller_password(reseller_id: int, data: ResetResellerPasswordR
     return {"success": True, "message": f"Password updated for reseller '{reseller.username}'"}
 
 @router.get("/resellers/{reseller_id}/licenses")
-async def get_reseller_generated_licenses(reseller_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def get_reseller_generated_licenses(reseller_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     reseller = db.query(Reseller).filter(Reseller.id == reseller_id, Reseller.developer_id == dev.id).first()
     if not reseller:
         raise HTTPException(status_code=404, detail="Reseller not found")
@@ -1433,7 +1433,7 @@ async def get_reseller_generated_licenses(reseller_id: int, dev: Developer = Dep
     }
 
 @router.delete("/resellers/{reseller_id}")
-async def delete_reseller(reseller_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_reseller(reseller_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     reseller = db.query(Reseller).filter(Reseller.id == reseller_id, Reseller.developer_id == dev.id).first()
     if not reseller:
         raise HTTPException(status_code=404, detail="Reseller not found")
@@ -1442,7 +1442,7 @@ async def delete_reseller(reseller_id: int, dev: Developer = Depends(get_current
     return {"success": True, "message": "Reseller deleted"}
 
 @router.patch("/resellers/{reseller_id}/apps")
-async def update_reseller_apps(reseller_id: int, data: UpdateResellerAppsRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def update_reseller_apps(reseller_id: int, data: UpdateResellerAppsRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     
@@ -1455,7 +1455,7 @@ async def update_reseller_apps(reseller_id: int, data: UpdateResellerAppsRequest
     return {"success": True, "message": f"Updated assigned applications for reseller '{reseller.username}'", "allowed_apps": reseller.allowed_apps}
 
 @router.post("/resellers/{reseller_id}/convert-to-client")
-async def convert_reseller_to_client(reseller_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def convert_reseller_to_client(reseller_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     
@@ -1484,7 +1484,7 @@ async def convert_reseller_to_client(reseller_id: int, dev: Developer = Depends(
     return {"success": True, "message": f"Reseller '{uname}' successfully converted to Custom Client with full dashboard access!", "client_id": new_cc.id}
 
 @router.post("/custom-clients/{client_id}/convert-to-reseller")
-async def convert_client_to_reseller(client_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def convert_client_to_reseller(client_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     
@@ -1521,7 +1521,7 @@ async def convert_client_to_reseller(client_id: int, dev: Developer = Depends(ge
 
 # ==================== 9. WEBHOOKS & TEST ====================
 @router.post("/webhooks/test")
-async def test_webhook(data: TestWebhookRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def test_webhook(data: TestWebhookRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == data.app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1536,7 +1536,7 @@ class RedeemPlanKeyRequest(BaseModel):
 
 # ==================== 10. PLAN UPGRADE & REDEEM ====================
 @router.post("/plan/redeem")
-async def redeem_plan_key(data: RedeemPlanKeyRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def redeem_plan_key(data: RedeemPlanKeyRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     key_code = data.key_code.strip().upper()
     if not key_code:
         raise HTTPException(status_code=400, detail="Please enter a valid Upgrade License Key")
@@ -1569,7 +1569,7 @@ class GeneratePlanKeyRequest(BaseModel):
     count: Optional[int] = 1
 
 @router.post("/plan/generate-keys")
-async def generate_plan_keys(data: GeneratePlanKeyRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def generate_plan_keys(data: GeneratePlanKeyRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     target_plan = "Paid"
     count = min(max(1, data.count or 1), 50)
     generated_keys = []
@@ -1596,7 +1596,7 @@ async def generate_plan_keys(data: GeneratePlanKeyRequest, dev: Developer = Depe
 
 # ==================== 11. AUDIT LOGS & STATS ====================
 @router.get("/logs")
-async def get_audit_logs(
+def get_audit_logs(
     app_id: int,
     search: Optional[str] = None,
     limit: int = 100,
@@ -1636,7 +1636,7 @@ async def get_audit_logs(
     }
 
 @router.delete("/logs/clear")
-async def clear_audit_logs(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def clear_audit_logs(app_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     app = db.query(Application).filter(Application.id == app_id, Application.developer_id == dev.id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1645,7 +1645,7 @@ async def clear_audit_logs(app_id: int, dev: Developer = Depends(get_current_dev
     return {"success": True, "message": f"Cleared {deleted} audit log entries"}
 
 @router.get("/stats")
-async def get_developer_stats(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def get_developer_stats(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     dev_apps = get_bot_accessible_apps(db, dev)
     app_ids = [a.id for a in dev_apps]
     app_map = {a.id: a.name for a in dev_apps}
@@ -1739,17 +1739,6 @@ def _attach_custom_client_context(db: Session, client: CustomClient) -> Optional
 
 def get_bot_accessible_apps(db: Session, dev: Developer) -> List[Application]:
     """Returns all apps accessible to the developer or custom client in deterministic order."""
-    # Auto-heal: If applications match dev.owner_id, ensure developer_id is in sync
-    try:
-        if getattr(dev, "owner_id", None):
-            db.query(Application).filter(
-                Application.owner_id == dev.owner_id,
-                Application.developer_id != dev.id
-            ).update({"developer_id": dev.id}, synchronize_session=False)
-            db.commit()
-    except Exception:
-        db.rollback()
-
     if getattr(dev, "owner_id", None):
         base_query = db.query(Application).filter(
             (Application.developer_id == dev.id) | (Application.owner_id == dev.owner_id)
@@ -1762,22 +1751,35 @@ def get_bot_accessible_apps(db: Session, dev: Developer) -> List[Application]:
         if not allowed:
             return []
         if any(x.lower() in ("all", "*") for x in allowed):
-            return base_query.order_by(Application.id.asc()).all()
+            apps = base_query.order_by(Application.id.asc()).all()
+        else:
+            int_ids = [int(x) for x in allowed if x.isdigit()]
+            name_strings = [x.lower() for x in allowed if not x.isdigit()]
 
-        int_ids = [int(x) for x in allowed if x.isdigit()]
-        name_strings = [x.lower() for x in allowed if not x.isdigit()]
+            if int_ids and name_strings:
+                apps = base_query.filter(
+                    (Application.id.in_(int_ids)) | (func.lower(Application.name).in_(name_strings))
+                ).order_by(Application.id.asc()).all()
+            elif int_ids:
+                apps = base_query.filter(Application.id.in_(int_ids)).order_by(Application.id.asc()).all()
+            elif name_strings:
+                apps = base_query.filter(func.lower(Application.name).in_(name_strings)).order_by(Application.id.asc()).all()
+            else:
+                apps = []
+    else:
+        apps = base_query.order_by(Application.id.asc()).all()
 
-        if int_ids and name_strings:
-            return base_query.filter(
-                (Application.id.in_(int_ids)) | (func.lower(Application.name).in_(name_strings))
-            ).order_by(Application.id.asc()).all()
-        elif int_ids:
-            return base_query.filter(Application.id.in_(int_ids)).order_by(Application.id.asc()).all()
-        elif name_strings:
-            return base_query.filter(func.lower(Application.name).in_(name_strings)).order_by(Application.id.asc()).all()
-        return []
+    # Auto-heal only if any loaded app actually has a mismatched developer_id (avoids DB write on every read)
+    if getattr(dev, "owner_id", None) and any(a.developer_id != dev.id for a in apps):
+        try:
+            for a in apps:
+                if a.developer_id != dev.id:
+                    a.developer_id = dev.id
+            db.commit()
+        except Exception:
+            db.rollback()
 
-    return base_query.order_by(Application.id.asc()).all()
+    return apps
 
 def find_bot_app(db: Session, dev: Developer, app_name: Optional[str] = None) -> Optional[Application]:
     """Finds a specific app from the accessible apps list."""
@@ -1886,7 +1888,7 @@ class BotGenKeyRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/genkey")
-async def bot_auto_genkey(data: BotGenKeyRequest, db: Session = Depends(get_db)):
+def bot_auto_genkey(data: BotGenKeyRequest, db: Session = Depends(get_db)):
     """Auto-detects developer by Discord ID and generates licenses instantly."""
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
 
@@ -1984,7 +1986,7 @@ class BotGuildConfigRequest(BaseModel):
     log_channel_id: Optional[str] = None
 
 @router.get("/bot/guild/{guild_id}")
-async def bot_get_guild_config(guild_id: str, db: Session = Depends(get_db)):
+def bot_get_guild_config(guild_id: str, db: Session = Depends(get_db)):
     import json as _json
     g_cfg = db.query(GuildBotConfig).filter(GuildBotConfig.guild_id == str(guild_id).strip()).first()
     if not g_cfg:
@@ -2003,7 +2005,7 @@ async def bot_get_guild_config(guild_id: str, db: Session = Depends(get_db)):
     }
 
 @router.post("/bot/guild/config")
-async def bot_save_guild_config(data: BotGuildConfigRequest, db: Session = Depends(get_db)):
+def bot_save_guild_config(data: BotGuildConfigRequest, db: Session = Depends(get_db)):
     import json as _json
     g_id = str(data.guild_id).strip()
     g_cfg = db.query(GuildBotConfig).filter(GuildBotConfig.guild_id == g_id).first()
@@ -2023,7 +2025,7 @@ async def bot_save_guild_config(data: BotGuildConfigRequest, db: Session = Depen
     return {"success": True, "guild_id": g_id}
 
 @router.post("/bot/link")
-async def bot_link_account(data: BotLinkRequest, db: Session = Depends(get_db)):
+def bot_link_account(data: BotLinkRequest, db: Session = Depends(get_db)):
     """Allows Google, Username developers, or Custom Clients to link their Discord ID to their account in 1-click."""
     ident = data.email_or_username.strip()
     discord_id_clean = str(data.discord_id).strip()
@@ -2094,7 +2096,7 @@ class BotCreateUserRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/adduser")
-async def bot_add_user(data: BotCreateUserRequest, db: Session = Depends(get_db)):
+def bot_add_user(data: BotCreateUserRequest, db: Session = Depends(get_db)):
     """Create user and password directly via Discord Bot."""
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
@@ -2196,7 +2198,7 @@ def _resolve_bot_target_app_ids(db: Session, dev: Developer, app_name: Optional[
     return app_ids
 
 @router.post("/bot/resethwid")
-async def bot_reset_hwid(data: BotUserActionRequest, db: Session = Depends(get_db)):
+def bot_reset_hwid(data: BotUserActionRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2223,7 +2225,7 @@ async def bot_reset_hwid(data: BotUserActionRequest, db: Session = Depends(get_d
     return {"success": True, "message": f"HWID for user '{user.username}' reset successfully.", "username": user.username, "app_name": user.app.name if user.app else "App"}
 
 @router.post("/bot/ban")
-async def bot_ban_user(data: BotUserActionRequest, db: Session = Depends(get_db)):
+def bot_ban_user(data: BotUserActionRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2250,7 +2252,7 @@ async def bot_ban_user(data: BotUserActionRequest, db: Session = Depends(get_db)
     return {"success": True, "message": f"User '{user.username}' banned successfully.", "username": user.username, "reason": user.ban_reason, "app_name": user.app.name if user.app else "App"}
 
 @router.post("/bot/unban")
-async def bot_unban_user(data: BotUserActionRequest, db: Session = Depends(get_db)):
+def bot_unban_user(data: BotUserActionRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2277,7 +2279,7 @@ async def bot_unban_user(data: BotUserActionRequest, db: Session = Depends(get_d
     return {"success": True, "message": f"User '{user.username}' unbanned successfully.", "username": user.username, "app_name": user.app.name if user.app else "App"}
 
 @router.post("/bot/userinfo")
-async def bot_user_info(data: BotUserActionRequest, db: Session = Depends(get_db)):
+def bot_user_info(data: BotUserActionRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2321,7 +2323,7 @@ class BotStatsRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/stats")
-async def bot_get_stats(data: BotStatsRequest, db: Session = Depends(get_db)):
+def bot_get_stats(data: BotStatsRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2351,7 +2353,7 @@ async def bot_get_stats(data: BotStatsRequest, db: Session = Depends(get_db)):
     }
 
 @router.post("/bot/apps")
-async def bot_get_developer_apps(data: BotStatsRequest, db: Session = Depends(get_db)):
+def bot_get_developer_apps(data: BotStatsRequest, db: Session = Depends(get_db)):
     """Returns all applications owned by developer/custom client for Discord Dropdown Menus."""
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
@@ -2390,7 +2392,7 @@ class BotAddResellerRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/addreseller")
-async def bot_create_reseller(data: BotAddResellerRequest, db: Session = Depends(get_db)):
+def bot_create_reseller(data: BotAddResellerRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2434,7 +2436,7 @@ class BotAddBalanceRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/addbalance")
-async def bot_add_reseller_balance(data: BotAddBalanceRequest, db: Session = Depends(get_db)):
+def bot_add_reseller_balance(data: BotAddBalanceRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2466,7 +2468,7 @@ class BotResellerInfoRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/resellerinfo")
-async def bot_get_reseller_info(data: BotResellerInfoRequest, db: Session = Depends(get_db)):
+def bot_get_reseller_info(data: BotResellerInfoRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found. Run `/link [email_or_username]` first.")
@@ -2494,7 +2496,7 @@ class BotRedeemRequest(BaseModel):
     license_key: str
 
 @router.post("/bot/redeem")
-async def bot_redeem_license_key(data: BotRedeemRequest, db: Session = Depends(get_db)):
+def bot_redeem_license_key(data: BotRedeemRequest, db: Session = Depends(get_db)):
     """Customer License Key Redemption on Discord to auto-assign role and activate subscription."""
     raw_key = data.license_key.strip()
     lic = db.query(License).filter(func.lower(License.license_key) == raw_key.lower()).first()
@@ -2572,7 +2574,7 @@ class BotGlobalStatsRequest(BaseModel):
     discord_username: Optional[str] = ""
 
 @router.post("/bot/globalstats")
-async def bot_get_global_platform_stats(data: BotGlobalStatsRequest, db: Session = Depends(get_db)):
+def bot_get_global_platform_stats(data: BotGlobalStatsRequest, db: Session = Depends(get_db)):
     """Returns platform-wide master telemetry for Platform Owners (Master Admin Only)."""
     master_admins = ["956388318961086465", "1307214230134591559"]
     d_id = str(data.discord_id).strip()
@@ -2605,7 +2607,7 @@ async def bot_get_global_platform_stats(data: BotGlobalStatsRequest, db: Session
     }
 
 @router.post("/bot/genplankey")
-async def bot_gen_plan_upgrade_keys(data: BotGenPlanKeyRequest, db: Session = Depends(get_db)):
+def bot_gen_plan_upgrade_keys(data: BotGenPlanKeyRequest, db: Session = Depends(get_db)):
     """Generate VIP / Paid Developer Plan Upgrade Keys from Discord Bot."""
     from ..database import PlanKey
     count = min(max(1, data.count), 20)
@@ -2630,7 +2632,7 @@ class BotUpgradePlanRequest(BaseModel):
     plan_key: str
 
 @router.post("/bot/upgradeplan")
-async def bot_upgrade_developer_plan(data: BotUpgradePlanRequest, db: Session = Depends(get_db)):
+def bot_upgrade_developer_plan(data: BotUpgradePlanRequest, db: Session = Depends(get_db)):
     """Redeem a Plan Key on Discord to instantly upgrade Developer Account from Free to Paid."""
     from ..database import PlanKey
     raw_key = data.plan_key.strip().upper()
@@ -2677,7 +2679,7 @@ class BotMaintenanceRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/maintenance")
-async def bot_toggle_maintenance(data: BotMaintenanceRequest, db: Session = Depends(get_db)):
+def bot_toggle_maintenance(data: BotMaintenanceRequest, db: Session = Depends(get_db)):
     """Toggle Maintenance Mode for an application directly via Discord Bot."""
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
@@ -2727,7 +2729,7 @@ class BotWarningRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/warning")
-async def bot_broadcast_warning(data: BotWarningRequest, db: Session = Depends(get_db)):
+def bot_broadcast_warning(data: BotWarningRequest, db: Session = Depends(get_db)):
     """Broadcast an Emergency Warning / Notice to all client .exe software from Discord."""
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
@@ -2771,7 +2773,7 @@ class BotDeleteUserRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/deluser")
-async def bot_delete_user(data: BotDeleteUserRequest, db: Session = Depends(get_db)):
+def bot_delete_user(data: BotDeleteUserRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found.")
@@ -2805,7 +2807,7 @@ class BotDeleteKeyRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/delkey")
-async def bot_delete_key(data: BotDeleteKeyRequest, db: Session = Depends(get_db)):
+def bot_delete_key(data: BotDeleteKeyRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found.")
@@ -2841,7 +2843,7 @@ class BotListUsersRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/listusers")
-async def bot_list_users(data: BotListUsersRequest, db: Session = Depends(get_db)):
+def bot_list_users(data: BotListUsersRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found.")
@@ -2890,7 +2892,7 @@ class BotListKeysRequest(BaseModel):
     is_staff: Optional[bool] = False
 
 @router.post("/bot/listkeys")
-async def bot_list_keys(data: BotListKeysRequest, db: Session = Depends(get_db)):
+def bot_list_keys(data: BotListKeysRequest, db: Session = Depends(get_db)):
     dev = resolve_bot_developer(db, data.discord_id, data.discord_username, getattr(data, "guild_id", None), getattr(data, "guild_owner_id", None), getattr(data, "is_staff", False))
     if not dev:
         raise HTTPException(status_code=404, detail="No linked Developer account found.")
@@ -2978,7 +2980,7 @@ def delete_changelog_entry(entry_id: int, dev: Developer = Depends(get_current_d
 # ==================== 15. CUSTOM CLIENTS / SUB-DEVELOPER MANAGEMENT ====================
 
 @router.get("/custom-clients")
-async def list_custom_clients(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def list_custom_clients(dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     
@@ -3010,9 +3012,9 @@ async def list_custom_clients(dev: Developer = Depends(get_current_developer), d
         except Exception:
             db.rollback()
             
-    apps = db.query(Application).all()
-    app_map = {str(a.id): a.name for a in apps}
-    app_map.update({a.name: a.name for a in apps})
+    app_rows = db.query(Application.id, Application.name).all()
+    app_map = {str(aid): aname for aid, aname in app_rows}
+    app_map.update({aname: aname for _, aname in app_rows})
     
     result = []
     for c in clients:
@@ -3050,7 +3052,7 @@ async def list_custom_clients(dev: Developer = Depends(get_current_developer), d
     return {"success": True, "clients": result}
 
 @router.post("/custom-clients")
-async def create_custom_client(data: CreateCustomClientRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def create_custom_client(data: CreateCustomClientRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     
@@ -3098,7 +3100,7 @@ async def create_custom_client(data: CreateCustomClientRequest, dev: Developer =
     return {"success": True, "message": f"Custom client '{uname}' created successfully!", "client_id": new_client.id}
 
 @router.put("/custom-clients/{client_id}")
-async def update_custom_client(client_id: int, data: UpdateCustomClientRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def update_custom_client(client_id: int, data: UpdateCustomClientRequest, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     
@@ -3132,7 +3134,7 @@ async def update_custom_client(client_id: int, data: UpdateCustomClientRequest, 
     return {"success": True, "message": f"Custom client '{client.username}' updated successfully!"}
 
 @router.delete("/custom-clients/{client_id}")
-async def delete_custom_client(client_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
+def delete_custom_client(client_id: int, dev: Developer = Depends(get_current_developer), db: Session = Depends(get_db)):
     if getattr(dev, "is_custom_client", False):
         raise HTTPException(status_code=403, detail="Unauthorized")
     

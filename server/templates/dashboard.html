@@ -1348,33 +1348,7 @@
                 </div>
             </section>
 
-            <script>
-            // Standalone Custom Clients Auto-Loader & Sync
-            (function() {
-                window.customClientsList = window.customClientsList || [];
-
-                function syncCustomClients() {
-                    if (typeof window.loadCustomClients === "function") {
-                        window.loadCustomClients();
-                    }
-                }
-
-                // Sync on tab switch or click
-                document.addEventListener("click", function(e) {
-                    const target = e.target.closest('[data-tab="custom-clients"]') || e.target.closest('#sidebar-tab-custom-clients');
-                    if (target) {
-                        setTimeout(syncCustomClients, 50);
-                    }
-                });
-
-                // Auto initial load
-                if (document.readyState === "loading") {
-                    document.addEventListener("DOMContentLoaded", function() { setTimeout(syncCustomClients, 250); });
-                } else {
-                    setTimeout(syncCustomClients, 250);
-                }
-            })();
-            </script>
+            <!-- Custom Clients loads automatically on tab selection via loadTabContent('custom-clients') -->
 
             <!-- 12. TAB: SDK CODE STUDIO -->
             <section id="page-sdk" class="page-container">
@@ -2366,12 +2340,7 @@
     <script src="/static/js/particles.js?v=20261202_CLEAN_BG"></script>
     <script src="/static/js/reactbits.js?v=3.0.0"></script>
     <!-- Dashboard Controller -->
-    <script src="/static/js/dashboard.js?v=20261202_FAST"></script>
+    <script src="/static/js/dashboard.js?v=20261202_SPEED3"></script>
     <script src="/static/js/shield_defense.js?v=3.0.0"></script>
-    <script>
-        if (typeof initDashboard === "function") {
-            try { initDashboard(); } catch (e) { console.error("InitDashboard auto-run error:", e); }
-        }
-    </script>
 </body>
 </html>

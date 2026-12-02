@@ -17,7 +17,7 @@ from ..config import log_audit
 router = APIRouter(prefix="/api/v1/client", tags=["Joyst Corporation Client SDK API"])
 
 @router.api_route("/health", methods=["GET", "HEAD"])
-async def client_health_check():
+def client_health_check():
     return {"status": "online", "version": "2.0.0", "service": "Joyst Auth Server"}
 
 # In-memory fast brute force attempt tracker: (app_id, ip) or (app_id, hwid) -> {"count": int, "attempts": list, "last_seen": datetime}
@@ -137,7 +137,7 @@ def get_client_ip(request: Request) -> str:
 
 # ================= 1. INITIALIZE CLIENT SESSION =================
 @router.post("/init")
-async def client_init(data: InitRequest, request: Request, db: Session = Depends(get_db)):
+def client_init(data: InitRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
     hwid = normalize_hwid(data.hwid)
 
@@ -251,7 +251,7 @@ async def client_init(data: InitRequest, request: Request, db: Session = Depends
 
 # ================= 2. ENCRYPTED GATEWAY FOR ALL CLIENT ACTIONS =================
 @router.post("/gateway")
-async def client_gateway(req_data: EncryptedPayloadRequest, request: Request, db: Session = Depends(get_db)):
+def client_gateway(req_data: EncryptedPayloadRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
 
     # 1. Fetch Session
@@ -798,7 +798,7 @@ def resolve_app_for_client(db: Session, app_name: str, app_token: str):
     return app
 
 @router.post("/login")
-async def client_direct_login(data: ClientLoginRequest, request: Request, db: Session = Depends(get_db)):
+def client_direct_login(data: ClientLoginRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
     hwid = normalize_hwid(data.hwid)
     app = resolve_app_for_client(db, data.app_name, data.app_token)
@@ -868,7 +868,7 @@ async def client_direct_login(data: ClientLoginRequest, request: Request, db: Se
     }
 
 @router.post("/register")
-async def client_direct_register(data: ClientRegisterRequest, request: Request, db: Session = Depends(get_db)):
+def client_direct_register(data: ClientRegisterRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
     hwid = normalize_hwid(data.hwid)
     app = resolve_app_for_client(db, data.app_name, data.app_token)
@@ -943,7 +943,7 @@ async def client_direct_register(data: ClientRegisterRequest, request: Request, 
     }
 
 @router.post("/license")
-async def client_direct_license(data: ClientLicenseRequest, request: Request, db: Session = Depends(get_db)):
+def client_direct_license(data: ClientLicenseRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
     hwid = normalize_hwid(data.hwid)
     app = resolve_app_for_client(db, data.app_name, data.app_token)
@@ -1089,7 +1089,7 @@ async def client_direct_license(data: ClientLicenseRequest, request: Request, db
         }
 
 @router.post("/upgrade")
-async def client_direct_upgrade(data: ClientUpgradeRequest, request: Request, db: Session = Depends(get_db)):
+def client_direct_upgrade(data: ClientUpgradeRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
     app = resolve_app_for_client(db, data.app_name, data.app_token)
     if not app:
@@ -1129,7 +1129,7 @@ async def client_direct_upgrade(data: ClientUpgradeRequest, request: Request, db
     }
 
 @router.post("/var")
-async def client_direct_var(data: ClientVarRequest, request: Request, db: Session = Depends(get_db)):
+def client_direct_var(data: ClientVarRequest, request: Request, db: Session = Depends(get_db)):
     app = resolve_app_for_client(db, data.app_name, data.app_token)
     if not app:
         return {"success": False, "message": "Application not found."}
@@ -1153,7 +1153,7 @@ class ClientHeartbeatRequest(BaseModel):
 @router.post("/check")
 @router.post("/ping")
 @router.post("/heartbeat")
-async def client_realtime_heartbeat(data: ClientHeartbeatRequest, request: Request, db: Session = Depends(get_db)):
+def client_realtime_heartbeat(data: ClientHeartbeatRequest, request: Request, db: Session = Depends(get_db)):
     ip = get_client_ip(request)
     hwid = normalize_hwid(data.hwid)
     app = resolve_app_for_client(db, data.app_name, data.app_token)

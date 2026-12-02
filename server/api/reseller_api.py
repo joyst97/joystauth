@@ -82,7 +82,7 @@ def check_app_access(reseller: Reseller, app_id: int, db: Session) -> Applicatio
     return app
 
 @router.post("/login")
-async def reseller_login(data: ResellerLoginRequest, db: Session = Depends(get_db)):
+def reseller_login(data: ResellerLoginRequest, db: Session = Depends(get_db)):
     reseller = db.query(Reseller).filter(func.lower(Reseller.username) == data.username.strip().lower()).first()
     if not reseller or not verify_password(data.password, reseller.password_hash):
         raise HTTPException(status_code=400, detail="Invalid reseller username or password")
@@ -100,7 +100,7 @@ async def reseller_login(data: ResellerLoginRequest, db: Session = Depends(get_d
     }
 
 @router.get("/me")
-async def get_reseller_profile(reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def get_reseller_profile(reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     dev = db.query(Developer).filter(Developer.id == reseller.developer_id).first()
     all_dev_apps = db.query(Application).filter(Application.developer_id == reseller.developer_id).all()
     
@@ -136,7 +136,7 @@ async def get_reseller_profile(reseller: Reseller = Depends(get_current_reseller
 # ==================== LICENSE MANAGEMENT ====================
 
 @router.get("/licenses")
-async def list_reseller_licenses(
+def list_reseller_licenses(
     app_id: Optional[int] = None,
     reseller: Reseller = Depends(get_current_reseller),
     db: Session = Depends(get_db)
@@ -167,7 +167,7 @@ async def list_reseller_licenses(
     }
 
 @router.post("/generate-keys")
-async def reseller_generate_keys(data: ResellerGenKeysRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_generate_keys(data: ResellerGenKeysRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     app = check_app_access(reseller, data.app_id, db)
     
     if data.count < 1 or data.count > 500:
@@ -220,7 +220,7 @@ async def reseller_generate_keys(data: ResellerGenKeysRequest, reseller: Reselle
     }
 
 @router.post("/licenses/{license_id}/toggle-pause")
-async def toggle_license_pause(license_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def toggle_license_pause(license_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     lic = db.query(License).filter(License.id == license_id, func.lower(License.created_by_reseller) == reseller.username.lower()).first()
     if not lic:
         raise HTTPException(status_code=404, detail="License not found or not owned by your reseller profile")
@@ -235,7 +235,7 @@ async def toggle_license_pause(license_id: int, reseller: Reseller = Depends(get
     return {"success": True, "message": f"License status updated to {lic.status.upper()}", "new_status": lic.status}
 
 @router.delete("/licenses/{license_id}")
-async def delete_reseller_license(license_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def delete_reseller_license(license_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     lic = db.query(License).filter(License.id == license_id, func.lower(License.created_by_reseller) == reseller.username.lower()).first()
     if not lic:
         raise HTTPException(status_code=404, detail="License not found or not owned by your reseller profile")
@@ -246,7 +246,7 @@ async def delete_reseller_license(license_id: int, reseller: Reseller = Depends(
     return {"success": True, "message": "License deleted successfully"}
 
 @router.post("/licenses/bulk-delete")
-async def bulk_delete_reseller_licenses(data: ResellerBulkDeleteLicensesRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def bulk_delete_reseller_licenses(data: ResellerBulkDeleteLicensesRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     app = check_app_access(reseller, data.app_id, db)
     
     query = db.query(License).filter(License.app_id == app.id, func.lower(License.created_by_reseller) == reseller.username.lower())
@@ -268,7 +268,7 @@ async def bulk_delete_reseller_licenses(data: ResellerBulkDeleteLicensesRequest,
 # ==================== USER MANAGEMENT ====================
 
 @router.get("/users")
-async def list_reseller_users(
+def list_reseller_users(
     app_id: Optional[int] = None,
     reseller: Reseller = Depends(get_current_reseller),
     db: Session = Depends(get_db)
@@ -332,7 +332,7 @@ async def list_reseller_users(
     }
 
 @router.post("/create-user")
-async def reseller_create_user(data: ResellerCreateUserRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_create_user(data: ResellerCreateUserRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     app = check_app_access(reseller, data.app_id, db)
     
     if reseller.balance < 1:
@@ -404,7 +404,7 @@ async def reseller_create_user(data: ResellerCreateUserRequest, reseller: Resell
     }
 
 @router.post("/users/{user_id}/toggle-ban")
-async def toggle_ban_reseller_user(
+def toggle_ban_reseller_user(
     user_id: int,
     data: Optional[ResellerBanUserRequest] = None,
     reseller: Reseller = Depends(get_current_reseller),
@@ -432,7 +432,7 @@ async def toggle_ban_reseller_user(
     }
 
 @router.post("/users/{user_id}/reset-hwid")
-async def reseller_user_reset_hwid(user_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_user_reset_hwid(user_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -447,7 +447,7 @@ async def reseller_user_reset_hwid(user_id: int, reseller: Reseller = Depends(ge
     return {"success": True, "message": f"HWID lock successfully reset for '{user.username}'!"}
 
 @router.post("/users/{user_id}/extend")
-async def reseller_user_extend(user_id: int, data: ResellerExtendUserRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_user_extend(user_id: int, data: ResellerExtendUserRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -473,7 +473,7 @@ async def reseller_user_extend(user_id: int, data: ResellerExtendUserRequest, re
     }
 
 @router.post("/users/{user_id}/edit-password")
-async def reseller_user_edit_password(user_id: int, data: ResellerEditUserPasswordRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_user_edit_password(user_id: int, data: ResellerEditUserPasswordRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -491,7 +491,7 @@ async def reseller_user_edit_password(user_id: int, data: ResellerEditUserPasswo
     return {"success": True, "message": f"Password for user '{user.username}' updated successfully!"}
 
 @router.delete("/users/{user_id}")
-async def reseller_user_delete(user_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_user_delete(user_id: int, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -507,7 +507,7 @@ async def reseller_user_delete(user_id: int, reseller: Reseller = Depends(get_cu
     return {"success": True, "message": f"User '{uname}' permanently deleted!"}
 
 @router.post("/users/bulk-delete")
-async def bulk_delete_reseller_users(data: ResellerBulkDeleteUsersRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def bulk_delete_reseller_users(data: ResellerBulkDeleteUsersRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     app = check_app_access(reseller, data.app_id, db)
 
     now = datetime.datetime.utcnow()
@@ -528,7 +528,7 @@ async def bulk_delete_reseller_users(data: ResellerBulkDeleteUsersRequest, resel
 
 # Legacy HWID reset endpoint
 @router.post("/reset-hwid")
-async def reseller_reset_hwid(data: ResellerHwidResetRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_reset_hwid(data: ResellerHwidResetRequest, reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     app = check_app_access(reseller, data.app_id, db)
     user = db.query(User).filter(User.app_id == app.id, func.lower(User.username) == data.username.strip().lower()).first()
     if not user:
@@ -542,7 +542,7 @@ async def reseller_reset_hwid(data: ResellerHwidResetRequest, reseller: Reseller
 # ==================== DIAGNOSTICS ====================
 
 @router.get("/diagnostics")
-async def reseller_diagnostics(query: str = Query(..., min_length=1), reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
+def reseller_diagnostics(query: str = Query(..., min_length=1), reseller: Reseller = Depends(get_current_reseller), db: Session = Depends(get_db)):
     all_dev_apps = db.query(Application).filter(Application.developer_id == reseller.developer_id).all()
     allowed_apps_raw = [x.strip() for x in (reseller.allowed_apps or "all").split(",")]
     allowed_app_ids = [

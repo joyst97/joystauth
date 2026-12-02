@@ -21,8 +21,8 @@ app = FastAPI(
     redoc_url=None
 )
 
-# Compress HTML, CSS, JS, and JSON responses (~75-85% smaller payloads)
-app.add_middleware(GZipMiddleware, minimum_size=500)
+# Compress HTML, CSS, JS, and JSON responses quickly (compresslevel=4 balances speed & size)
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
 # Enable CORS for web requests
 app.add_middleware(
@@ -164,21 +164,27 @@ async def serve_favicon():
         return FileResponse(logo_path, media_type="image/png")
     return HTMLResponse("", status_code=204)
 
+_TEMPLATE_CACHE = {}
+
+def serve_cached_template(filename: str, fallback_html: str) -> HTMLResponse:
+    cached = _TEMPLATE_CACHE.get(filename)
+    if cached is not None:
+        return HTMLResponse(content=cached)
+    file_path = os.path.join(TEMPLATES_DIR, filename)
+    if os.path.exists(file_path):
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        _TEMPLATE_CACHE[filename] = content
+        return HTMLResponse(content=content)
+    return HTMLResponse(fallback_html)
+
 @app.get("/reseller/login", response_class=HTMLResponse)
-async def serve_reseller_login(request: Request):
-    reseller_login_file = os.path.join(TEMPLATES_DIR, "reseller_login.html")
-    if os.path.exists(reseller_login_file):
-        with open(reseller_login_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Reseller Login</h1>")
+def serve_reseller_login(request: Request):
+    return serve_cached_template("reseller_login.html", "<h1>Reseller Login</h1>")
 
 @app.get("/reseller/dashboard", response_class=HTMLResponse)
-async def serve_reseller_dashboard(request: Request):
-    reseller_dash_file = os.path.join(TEMPLATES_DIR, "reseller_dashboard.html")
-    if os.path.exists(reseller_dash_file):
-        with open(reseller_dash_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Reseller Dashboard</h1>")
+def serve_reseller_dashboard(request: Request):
+    return serve_cached_template("reseller_dashboard.html", "<h1>Reseller Dashboard</h1>")
 
 @app.get("/lib-bypass", response_class=HTMLResponse)
 @app.get("/lib-bypass/dashboard", response_class=HTMLResponse)
@@ -187,92 +193,48 @@ async def serve_reseller_dashboard(request: Request):
 @app.get("/lib_bypass", response_class=HTMLResponse)
 @app.get("/lib-bypass-dashboard", response_class=HTMLResponse)
 @app.get("/libbypass-dashboard", response_class=HTMLResponse)
-async def serve_lib_bypass(request: Request):
-    lib_dash_file = os.path.join(TEMPLATES_DIR, "lib_bypass_dashboard.html")
-    if os.path.exists(lib_dash_file):
-        with open(lib_dash_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Lib Bypass Console</h1>")
+def serve_lib_bypass(request: Request):
+    return serve_cached_template("lib_bypass_dashboard.html", "<h1>Lib Bypass Console</h1>")
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
-async def serve_landing(request: Request):
-    landing_file = os.path.join(TEMPLATES_DIR, "landing.html")
-    if os.path.exists(landing_file):
-        with open(landing_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Joyst Corporation</h1>")
+def serve_landing(request: Request):
+    return serve_cached_template("landing.html", "<h1>Joyst Corporation</h1>")
 
 @app.get("/login", response_class=HTMLResponse)
-async def serve_login(request: Request):
-    login_file = os.path.join(TEMPLATES_DIR, "login.html")
-    if os.path.exists(login_file):
-        with open(login_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Login</h1>")
+def serve_login(request: Request):
+    return serve_cached_template("login.html", "<h1>Login</h1>")
 
 @app.get("/register", response_class=HTMLResponse)
-async def serve_register(request: Request):
-    reg_file = os.path.join(TEMPLATES_DIR, "register.html")
-    if os.path.exists(reg_file):
-        with open(reg_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Register</h1>")
+def serve_register(request: Request):
+    return serve_cached_template("register.html", "<h1>Register</h1>")
 
 @app.get("/dashboard", response_class=HTMLResponse)
-async def serve_dashboard(request: Request):
-    dash_file = os.path.join(TEMPLATES_DIR, "dashboard.html")
-    if os.path.exists(dash_file):
-        with open(dash_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Dashboard</h1>")
+def serve_dashboard(request: Request):
+    return serve_cached_template("dashboard.html", "<h1>Dashboard</h1>")
 
 @app.get("/features", response_class=HTMLResponse)
-async def serve_features(request: Request):
-    f_file = os.path.join(TEMPLATES_DIR, "features.html")
-    if os.path.exists(f_file):
-        with open(f_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Features</h1>")
+def serve_features(request: Request):
+    return serve_cached_template("features.html", "<h1>Features</h1>")
 
 @app.get("/pricing", response_class=HTMLResponse)
-async def serve_pricing(request: Request):
-    p_file = os.path.join(TEMPLATES_DIR, "pricing.html")
-    if os.path.exists(p_file):
-        with open(p_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Pricing</h1>")
+def serve_pricing(request: Request):
+    return serve_cached_template("pricing.html", "<h1>Pricing</h1>")
 
 @app.get("/docs", response_class=HTMLResponse)
-async def serve_docs(request: Request):
-    d_file = os.path.join(TEMPLATES_DIR, "docs.html")
-    if os.path.exists(d_file):
-        with open(d_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Documentation</h1>")
-
+def serve_docs(request: Request):
+    return serve_cached_template("docs.html", "<h1>Documentation</h1>")
 
 @app.get("/changelog", response_class=HTMLResponse)
-async def serve_changelog(request: Request):
-    cl_file = os.path.join(TEMPLATES_DIR, "changelog.html")
-    if os.path.exists(cl_file):
-        with open(cl_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Changelog</h1>")
+def serve_changelog(request: Request):
+    return serve_cached_template("changelog.html", "<h1>Changelog</h1>")
+
 @app.get("/status", response_class=HTMLResponse)
-async def serve_status(request: Request):
-    s_file = os.path.join(TEMPLATES_DIR, "status.html")
-    if os.path.exists(s_file):
-        with open(s_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>System Status</h1>")
+def serve_status(request: Request):
+    return serve_cached_template("status.html", "<h1>System Status</h1>")
 
 @app.get("/discord", response_class=HTMLResponse)
-async def serve_discord(request: Request):
-    d_file = os.path.join(TEMPLATES_DIR, "discord.html")
-    if os.path.exists(d_file):
-        with open(d_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
-    return HTMLResponse("<h1>Discord Bot</h1>")
+def serve_discord(request: Request):
+    return serve_cached_template("discord.html", "<h1>Discord Bot</h1>")
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 @app.api_route("/api/v1/client/health", methods=["GET", "HEAD"])

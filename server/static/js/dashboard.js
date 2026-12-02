@@ -552,13 +552,17 @@ function toggleMobileSidebar() {
     }
 }
 
+let _dashboardInitialized = false;
 async function initDashboard() {
+    if (_dashboardInitialized) return;
+    _dashboardInitialized = true;
+
     initSidebarState();
     setupNavigation();
     setupModals();
     setupChangePassword();
 
-    // 1. Instant Cache-First Paint (0.01s instant UI display)
+    // 1. Instant Cache-First Paint (0ms UI display)
     const cachedApps = localStorage.getItem("cached_apps_list");
     if (cachedApps) {
         try {
@@ -566,20 +570,32 @@ async function initDashboard() {
             renderAppsDropdowns();
         } catch (e) {}
     }
+    const cachedStats = localStorage.getItem("cached_global_stats");
+    if (cachedStats) {
+        try {
+            renderGlobalStats(JSON.parse(cachedStats));
+        } catch (e) {}
+    }
 
-    // 2. Fetch user profile and applications in parallel
+    // 2. Fetch profile, applications, and global stats concurrently in one parallel batch
     try {
         await Promise.all([
             loadUserProfile(),
-            loadApps()
+            loadApps(),
+            loadGlobalStats()
         ]);
-        loadGlobalStats();
     } catch (err) {
         console.error("Error during dashboard init:", err);
     }
 
-    // 3. Load only the currently active tab on initial visit
-    loadActiveTab();
+    // 3. Load active tab only if not overview (overview stats already fetched above)
+    const activeNav = document.querySelector(".nav-item.active");
+    const activeTab = activeNav ? activeNav.getAttribute("data-tab") : "overview";
+    if (activeTab && activeTab !== "overview") {
+        loadTabContent(activeTab);
+    } else {
+        updateBannerCredentials();
+    }
 }
 
 async function loadUserProfile() {
@@ -1222,15 +1238,17 @@ async function quickToggleMaintenance() {
 }
 
 // 2. Global Overview & Stats
-async function loadGlobalStats() {
-    const data = await apiFetch("/api/v1/admin/stats");
-    if (!data || !data.success) return;
-
+function renderGlobalStats(data) {
+    if (!data || !data.success || !data.stats) return;
     const stats = data.stats;
-    document.getElementById("stat-total-users").textContent = stats.total_users;
-    document.getElementById("stat-active-keys").textContent = stats.unused_licenses;
-    document.getElementById("stat-logins-today").textContent = stats.logins_today;
-    document.getElementById("stat-failed-attempts").textContent = stats.failed_logins_today;
+    const elUsers = document.getElementById("stat-total-users");
+    const elKeys = document.getElementById("stat-active-keys");
+    const elLogins = document.getElementById("stat-logins-today");
+    const elFailed = document.getElementById("stat-failed-attempts");
+    if (elUsers) elUsers.textContent = stats.total_users;
+    if (elKeys) elKeys.textContent = stats.unused_licenses;
+    if (elLogins) elLogins.textContent = stats.logins_today;
+    if (elFailed) elFailed.textContent = stats.failed_logins_today;
 
     const container = document.getElementById("overview-recent-activity");
     if (container && data.recent_activity) {
@@ -1254,6 +1272,13 @@ async function loadGlobalStats() {
             </div>
         `).join("");
     }
+}
+
+async function loadGlobalStats() {
+    const data = await apiFetch("/api/v1/admin/stats");
+    if (!data || !data.success) return;
+    try { localStorage.setItem("cached_global_stats", JSON.stringify(data)); } catch (e) {}
+    renderGlobalStats(data);
 }
 
 // 3. Licenses Management
